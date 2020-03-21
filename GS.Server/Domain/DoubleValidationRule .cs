@@ -25,7 +25,7 @@ namespace GS.Server.Domain
         public override ValidationResult Validate(object value, System.Globalization.CultureInfo cultureInfo)
         {
             var canConvert = double.TryParse(value as string, out _);
-            return new ValidationResult(canConvert, Application.Current.Resources["cvtColorToBrush"].ToString());
+            return new ValidationResult(canConvert, Application.Current.Resources["cvtInvNumber"].ToString());
         }
     }
 }
