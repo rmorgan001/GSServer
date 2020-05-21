@@ -13,7 +13,14 @@
             </Grid.ColumnDefinitions>
             <DockPanel Grid.Column="0" Dock="Left">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="5,0,0,0">
-                    <CheckBox WindowChrome.IsHitTestVisibleInChrome="True" IsChecked="{Binding TopMost}" MinWidth="15" Foreground="{StaticResource PrimaryHueLightBrush}"/>
+                    <CheckBox WindowChrome.IsHitTestVisibleInChrome="True" IsChecked="{Binding TopMost}" >
+                        <CheckBox.Resources>
+                            <!-- ReSharper disable once Xaml.RedundantResource Unchecked state-->
+                            <SolidColorBrush x:Key="MaterialDesignCheckBoxOff" Color="{StaticResource Primary900Foreground}" />
+                            <!-- ReSharper disable once Xaml.RedundantResource Checked state-->
+                            <SolidColorBrush x:Key="PrimaryHueMidBrush" Color="{StaticResource Primary900Foreground}" />
+                        </CheckBox.Resources>
+                    </CheckBox>
                     <TextBlock Margin="5,0,0,0" VerticalAlignment="Center" Text="{StaticResource lbName}" Foreground="{StaticResource PrimaryHueLightBrush}"/>
                     <TextBlock Margin="5,0,0,0" VerticalAlignment="Center" Text="{Binding Version}" Foreground="{StaticResource PrimaryHueLightBrush}"/>
                     <TextBlock Margin="5,0,0,0" VerticalAlignment="Center" Text="{Binding MountType, StringFormat={}({0})}" Foreground="{StaticResource PrimaryHueLightBrush}" />
