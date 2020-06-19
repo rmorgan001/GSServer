@@ -127,7 +127,20 @@ along with this program.  If not, see<https://www.gnu.org/licenses/> .
     <system:String x:Key="ictipPpecTimer">Shows when mount is in PPEC training mode</system:String>
     <system:String x:Key="lbInTraining">In Training</system:String>
     <system:String x:Key="msgTrackingOn">Tracking must be on first</system:String>
-    
+
+    <!--Mount Info-->
+    <system:String x:Key="msgSupported">Supported</system:String>
+    <system:String x:Key="msgNotSupported">NotSupported</system:String>
+    <system:String x:Key="msgMount">Mount:</system:String>
+    <system:String x:Key="msgVersion">Version:</system:String>
+    <system:String x:Key="msgStepsRa">StepsRa:</system:String>
+    <system:String x:Key="msgStepsDec">StepsDec:</system:String>
+    <system:String x:Key="msgPPEC">PPEC:</system:String>
+    <system:String x:Key="msgHomeSensor">Home Sensor:</system:String>
+    <system:String x:Key="msgRaSteps">Ra Steps/Arcsec:</system:String>
+    <system:String x:Key="msgDecSteps">Dec Steps/Arcsec:</system:String>
+    <system:String x:Key="msgInfo">Mount Info</system:String>
+
     <!--GoTo bar-->
     <system:String x:Key="tbAcptCoords">Accept Coordinates?</system:String>
     <system:String x:Key="lbRa">RA:</system:String>
@@ -139,7 +152,9 @@ along with this program.  If not, see<https://www.gnu.org/licenses/> .
     <system:String x:Key="msgTargetBelow">Target Below Horizon</system:String>
     <system:String x:Key="btnSync">Sync</system:String>
     <system:String x:Key="msgSync">Warning: please verify coordinates!</system:String>
-    
+    <system:String x:Key="msgSlewing">Mount is slewing</system:String>
+    <system:String x:Key="msgOutLimits">Outside of Sync limits</system:String>
+
     <!--Backlash -->
     <system:String x:Key="sldtipBacklash">Dec Backlash</system:String>
     <system:String x:Key="lbBacklash">Backlash Compensate:</system:String>
@@ -260,6 +275,9 @@ along with this program.  If not, see<https://www.gnu.org/licenses/> .
     <system:String x:Key="cvtEnumErr2">The EnumType must be specified</system:String>
     <system:String x:Key="cvtInvIP">Invalid IP</system:String>
     <system:String x:Key="cvtRequired">Required</system:String>
+    <system:String x:Key="cvtInvaliddate">Invalid date</system:String>
+    <system:String x:Key="cvtFutureDate">Future date required</system:String>
+    <system:String x:Key="cvtMustBool">Must be boolean</system:String>
 
     <!--Notes -->
     <system:String x:Key="lbShortcuts">Shortcuts:</system:String>
@@ -307,6 +325,24 @@ along with this program.  If not, see<https://www.gnu.org/licenses/> .
     <system:String x:Key="btntipNSidereal">Sidereal Time</system:String>
     <system:String x:Key="btnNHa">Ha</system:String>
     <system:String x:Key="btntipNHa">Hour Angle</system:String>
+    <system:String x:Key="msgNoData">No Data Found</system:String>
+    <system:String x:Key="msgTimeout">The operation has timed out</system:String>
+    <system:String x:Key="msgFullMoon">Full Moon</system:String>
+    <system:String x:Key="msgWaningGibbous">Waning Gibbous</system:String>
+    <system:String x:Key="msgLastQuarter">Last Quarter</system:String>
+    <system:String x:Key="msgWaningCrescent">Waning Crescent</system:String>
+    <system:String x:Key="msgNewMoon">New Moon</system:String>
+    <system:String x:Key="msgWaxingCrescent">Waxing Crescent</system:String>
+    <system:String x:Key="msgFirstQuarter">First Quarter</system:String>
+    <system:String x:Key="msgWaxingGibbous">Waxing Gibbous</system:String>
+    <system:String x:Key="msgLogEntry">Log Entry</system:String>
+    <system:String x:Key="msgAlignmentMode">Alignment Mode</system:String>
+    <system:String x:Key="msgCoordinateType">Coordinate Type</system:String>
+    <system:String x:Key="msgObservatory">Observatory</system:String>
+    <system:String x:Key="msgLat">Lat</system:String>
+    <system:String x:Key="msgLong">Long</system:String>
+    <system:String x:Key="msgSiderealTime">Sidereal Time</system:String>
+    <system:String x:Key="msgHa">Ha</system:String>
 
     <!--SkyWatcher Settings -->
     <system:String x:Key="lbSettings">Settings</system:String>
@@ -372,6 +408,11 @@ along with this program.  If not, see<https://www.gnu.org/licenses/> .
     <system:String x:Key="rbSolar">Solar</system:String>
     <system:String x:Key="rbLunar">Lunar</system:String>
     <system:String x:Key="rbKing">King</system:String>
+    <system:String x:Key="cmdNoSelected">Nothing selected</system:String>
+    <system:String x:Key="cmdParkSaved">Position saved to</system:String>
+    <system:String x:Key="msgParkEvent1">Invalid time</system:String>
+    <system:String x:Key="msgParkEvent2">Invalid Date</system:String>
+    <system:String x:Key="msgParkEvent3">Invalid Date and time</system:String>
 
     <!--Exceptions -->
     <system:String x:Key="exParked">Unpark first</system:String>
@@ -453,6 +494,7 @@ along with this program.  If not, see<https://www.gnu.org/licenses/> .
     <system:String x:Key="msgONotFound">Updates not Found</system:String>
     <system:String x:Key="msgODisconnects">Diconnect mount and connected applications before running</system:String>
     <system:String x:Key="tbOPole">Pole Locator</system:String>
+    <system:String x:Key="msgCopiedClip">Copied to Clipboard</system:String>
 
     <!--3DModel -->
     <system:String x:Key="lb3dSettings">Settings</system:String>

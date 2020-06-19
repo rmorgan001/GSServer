@@ -57,5 +57,6 @@ along with this program.  If not, see<https://www.gnu.org/licenses/> .
     <system:String x:Key="btntipChartUp">Y Up</system:String>
     <system:String x:Key="btntipChartDown">Y Down</system:String>
     <system:String x:Key="titChartTimeline">Timeline (X)</system:String>
+    <system:String x:Key="msgNoValidRecords">No valid records found</system:String>
 </ResourceDictionary>
  
