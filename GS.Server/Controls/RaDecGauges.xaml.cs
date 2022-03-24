@@ -6,9 +6,9 @@ namespace GS.Server.Controls
     /// Interaction logic for TopCoordsBar.xaml
     /// </summary>
     [ComVisible(false)]
-    public partial class Debug
+    public partial class RaDecGauges
     {
-        public Debug()
+        public RaDecGauges()
         {
             InitializeComponent();
         }
