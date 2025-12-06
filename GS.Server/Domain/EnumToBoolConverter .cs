@@ -21,7 +21,7 @@ using System.Windows.Data;
 namespace GS.Server.Domain
 {
     [ComVisible(false)]
-    internal class EnumBooleanConverter : IValueConverter
+    internal class EnumToBoolConverter : IValueConverter
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
