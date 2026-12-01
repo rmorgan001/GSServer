@@ -896,7 +896,10 @@ namespace ASCOM.GS.Sky.Telescope
                 CheckConnected("SideOfPier");
                 CheckSerialIO("SideOfPier");
                 CheckCapability(SkySettings.CanSetPierSide, "SideOfPier", true);
-                MonitorEntry monitorItem;
+                var monitorItem = new MonitorEntry
+                    { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Information, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"{value}" };
+                MonitorLog.LogToMonitor(monitorItem);
+
                 if (value == SkyServer.SideOfPier)
                 {
                     monitorItem = new MonitorEntry
