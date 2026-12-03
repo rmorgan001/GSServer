@@ -1191,10 +1191,14 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Row="0"
-                                Grid.Column="0"
-                                Orientation="Horizontal">
+                    <Grid Grid.Row="0"
+                          Grid.Column="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
                         <ToggleButton x:Name="MenuToggleButton"
+                                      Grid.Column="0"
                                       HorizontalAlignment="Left"
                                       VerticalAlignment="Top"
                                       Command="{x:Static md:DrawerHost.OpenDrawerCommand}"
@@ -1203,11 +1207,14 @@
                                       IsHitTestVisible="True"
                                       Style="{StaticResource MaterialDesignHamburgerToggleButton}"
                                       ToolTip="{StaticResource skyOpen}" />
-                    </StackPanel>
-                    <controls:TopCoordsBar Grid.Row="0"
-                                           Grid.Column="0"
-                                           HorizontalAlignment="Center"
-                                           IsEnabled="{Binding ScreenEnabled}" />
+                        <!--  Shrinks the bar when long labels (zh-CN) do not fit, so it never covers the menu button  -->
+                        <Viewbox Grid.Column="1"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 StretchDirection="DownOnly">
+                            <controls:TopCoordsBar IsEnabled="{Binding ScreenEnabled}" />
+                        </Viewbox>
+                    </Grid>
                     <Grid Grid.Row="1"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Top"
