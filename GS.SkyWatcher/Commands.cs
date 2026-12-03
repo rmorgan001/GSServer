@@ -57,6 +57,9 @@ namespace GS.SkyWatcher
         private const int ConErrMax = 50;                               // Max number of allowed continuous errors
         private const int MaxCmdAttempts = 11;                          // Attempts per command before it fails
         internal const int PollAttempts = 1;                            // The position poll repeats so it does not retry
+        private const int ResyncQuietTime = 100;                       // milliseconds without data before the line counts as idle
+        private const int ResyncMaxTime = 500;                         // milliseconds, upper limit for waiting on an idle line
+        private bool _replyOutstanding;                                 // A sent command may still have a reply on the way, guarded by _syncObject
         private readonly int[] _stepsPerRev = { 0, 0 };                 // From mount :a or :X0002
         private readonly int[] _resolutionFactor = { 1, 1 };            // Step division factor from :a and :X0002
 
@@ -1560,6 +1563,7 @@ namespace GS.SkyWatcher
                     return false;
                 }
 
+                _replyOutstanding = true; // neither reply is read
                 serial.Write(axis1Command);
                 Thread.Sleep(100); // give the mount time to process the first command before sending the second
                 serial.Write(axis2Command);
@@ -1588,16 +1592,42 @@ namespace GS.SkyWatcher
                         try
                         {
                             string responseString = null;
+                            var resentForExtraReply = false;
                             for (var c = 0; c < attempts; c++)
                             {
                                 SkyQueue.ThrowIfPowerSuspended();
+                                // After a timeout the old reply can still be on the way, wait for the line to go idle
+                                var resync = _replyOutstanding;
+                                if (resync) { DrainUntilQuiet(); }
                                 SkyQueue.Serial.DiscardInBuffer();
                                 SkyQueue.Serial.DiscardOutBuffer();
                                 // send the request
+                                _replyOutstanding = true;
                                 var cmdData = SendRequest(axis, command, cmdDataStr);
                                 // receive the response
-                                responseString = ReceiveResponse(axis, command, cmdData);
+                                responseString = ReceiveResponse(axis, command, cmdData, out var replyComplete);
                                 SkyQueue.ThrowIfPowerSuspended();
+
+                                // A second reply after a resync means the one just read may belong to the earlier command
+                                var extraReply = resync && replyComplete && DrainUntilQuiet();
+                                if (replyComplete) { _replyOutstanding = false; }
+                                if (extraReply)
+                                {
+                                    LogResync(axis, raw, responseString);
+                                    // Only inquiries are sent again, the mount has already acted on anything else
+                                    if (IsInquiry(command, cmdDataStr))
+                                    {
+                                        responseString = null;
+                                        _replyOutstanding = true;
+                                        if (!resentForExtraReply)
+                                        {
+                                            resentForExtraReply = true;
+                                            c--; // the resend does not use up an attempt
+                                            continue;
+                                        }
+                                    }
+                                }
+
                                 if (!string.IsNullOrEmpty(responseString))
                                 {
                                     _conErrCnt = 0;
@@ -1689,6 +1719,64 @@ namespace GS.SkyWatcher
             { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Mount, Type = MonitorType.Warning, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"{axis}|{raw}|Thread Lock Timeout" };
             MonitorLog.LogToMonitor(monitorItem);
             return null;
+        }
+
+        /// <summary>
+        /// Reads and throws away input until nothing arrives for the quiet time. Must hold _syncObject.
+        /// </summary>
+        /// <returns>True if anything was thrown away</returns>
+        private static bool DrainUntilQuiet()
+        {
+            var discarded = false;
+            var total = Stopwatch.StartNew();
+            var quiet = Stopwatch.StartNew();
+            while (quiet.ElapsedMilliseconds < ResyncQuietTime && total.ElapsedMilliseconds < ResyncMaxTime)
+            {
+                if (!string.IsNullOrEmpty(SkyQueue.Serial.ReadExisting()))
+                {
+                    discarded = true;
+                    quiet.Restart();
+                }
+                Thread.Sleep(1);
+            }
+            return discarded;
+        }
+
+        private static void LogResync(AxisId axis, string raw, string response)
+        {
+            var monitorItem = new MonitorEntry
+            { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Mount, Type = MonitorType.Warning, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"{axis}|{raw}|Extra reply after resync|{response}" };
+            MonitorLog.LogToMonitor(monitorItem);
+        }
+
+        /// <summary>
+        /// True for commands that only read from the mount
+        /// </summary>
+        private static bool IsInquiry(char command, string cmdDataStr)
+        {
+            if (command != 'X') { return "abcdefghijqs".IndexOf(command) >= 0; }
+            return cmdDataStr != null &&
+                   (cmdDataStr.StartsWith("00", StringComparison.Ordinal) || cmdDataStr.StartsWith("0F", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// Checks the shape of position replies, other replies are not checked.
+        /// The reply does not name the axis, so this cannot tell one axis from the other.
+        /// </summary>
+        private static bool IsValidReply(char command, string cmdDataStr, string response)
+        {
+            int digits;
+            if (command == 'j') { digits = 6; }
+            else if (command == 'X' && cmdDataStr == "0003") { digits = 8; }
+            else if (command == 'X' && cmdDataStr == "0F00000000") { digits = 32; }
+            else { return true; }
+
+            if (response.Length != digits + 1 || response[0] != '=') { return false; }
+            for (var i = 1; i < response.Length; i++)
+            {
+                if (!Uri.IsHexDigit(response[i])) { return false; }
+            }
+            return true;
         }
 
         /// <summary>
@@ -1870,8 +1958,13 @@ namespace GS.SkyWatcher
         /// Constructs a string from the response
         /// </summary>
         /// <returns></returns>
-        private string ReceiveResponse(AxisId axis, char command, string rawCommand)
+        /// <param name="axis">AxisId.Axis1 or AxisId.Axis2</param>
+        /// <param name="command">The command char that was sent</param>
+        /// <param name="rawCommand">The command as sent</param>
+        /// <param name="replyComplete">True if a well formed reply was read, so no reply to this command is still expected</param>
+        private string ReceiveResponse(AxisId axis, char command, string rawCommand, out bool replyComplete)
         {
+            replyComplete = false;
             //var sw  = Stopwatch.StartNew();
             //while (sw.Elapsed.TotalMilliseconds < 1000)
             //{
@@ -1907,8 +2000,19 @@ namespace GS.SkyWatcher
             {
                 //receive '=DDDDDD [0D]'    or '!D [0D]'
                 case "=":  // Normal response
+                    // :X data is the sub command, rawCommand is ":Xn" followed by it
+                    var sentData = rawCommand.Length > 3 ? rawCommand.Substring(3) : string.Empty;
+                    if (!IsValidReply(command, sentData, receivedData))
+                    {
+                        monitorItem = new MonitorEntry
+                        { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Mount, Type = MonitorType.Warning, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"{axis}|{rawCommand}|Invalid Response|Received|{receivedData}" };
+                        MonitorLog.LogToMonitor(monitorItem);
+                        return null;
+                    }
+                    replyComplete = true;
                     break;
                 case "!":  // Abnormal response.
+                    replyComplete = true;
                     string errorMsg;
                     var subData = string.Empty;
                     switch (receivedData)
@@ -1936,6 +2040,7 @@ namespace GS.SkyWatcher
                         case "!2":
                             errorMsg = "Motor not Stopped: Valid command failed to run ( ie sending :G whilst motor is running )";
                             // send stop
+                            replyComplete = false; // the stop reply is not read
                             SendRequest(axis, 'K', null);
                             Thread.Sleep(500);
                             break;

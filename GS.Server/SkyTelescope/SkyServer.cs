@@ -2066,33 +2066,42 @@ namespace GS.Server.SkyTelescope
                 //Implement Pec
                 PecCheck();
 
-                //Convert Positions to degrees
-                var rawPositions = new[] { ConvertStepsToDegrees(_steps[0], 0), ConvertStepsToDegrees(_steps[1], 1) };
-                UpdateMountLimitStatus(rawPositions);
+                double[] axes;
+                Interlocked.Increment(ref _positionSequence); // odd while the values used by the limit checks change
+                try
+                {
+                    //Convert Positions to degrees
+                    var rawPositions = new[] { ConvertStepsToDegrees(_steps[0], 0), ConvertStepsToDegrees(_steps[1], 1) };
+                    UpdateMountLimitStatus(rawPositions);
 
-                // Convert to axis position from physical position 
-                rawPositions = GetUnsyncedAxes(rawPositions);
+                    // Convert to axis position from physical position
+                    rawPositions = GetUnsyncedAxes(rawPositions);
 
 
-                // UI diagnostics in degrees
-                ActualAxisX = rawPositions[0];
-                ActualAxisY = rawPositions[1];
+                    // UI diagnostics in degrees
+                    ActualAxisX = rawPositions[0];
+                    ActualAxisY = rawPositions[1];
 
-                // convert positions to local app axes
-                var axes = Axes.AxesMountToApp(rawPositions);
+                    // convert positions to local app axes
+                    axes = Axes.AxesMountToApp(rawPositions);
 
-                // store local app axes to track positions
-                _appAxes.X = axes[0];
-                _appAxes.Y = axes[1];
+                    // store local app axes to track positions
+                    _appAxes.X = axes[0];
+                    _appAxes.Y = axes[1];
 
-                // UI diagnostics for local app exes
-                AppAxisX = axes[0];
-                AppAxisY = axes[1];
+                    // UI diagnostics for local app exes
+                    AppAxisX = axes[0];
+                    AppAxisY = axes[1];
 
-                // Calculate mount Alt/Az
-                var altAz = Axes.AxesXyToAzAlt(axes);
-                Azimuth = altAz[0];
-                Altitude = altAz[1];
+                    // Calculate mount Alt/Az
+                    var altAz = Axes.AxesXyToAzAlt(axes);
+                    Azimuth = altAz[0];
+                    Altitude = altAz[1];
+                }
+                finally
+                {
+                    Interlocked.Increment(ref _positionSequence);
+                }
 
                 // Calculate top-o-centric Ra/Dec
                 var raDec = Axes.AxesXyToRaDec(axes);
@@ -3863,6 +3872,27 @@ namespace GS.Server.SkyTelescope
             return ax != 0 && ax <= SkySettings.NumMoveAxis;
         }
 
+        private static long _positionSequence; // incremented before and after each position update
+        private static readonly LimitDebounce MeridianLimitCheck = new LimitDebounce();
+        private static readonly LimitDebounce HorizonLimitCheck = new LimitDebounce();
+
+        /// <summary>
+        /// True while a slew or axis move is commanded, tracking alone does not count
+        /// </summary>
+        private static bool IsAxisSlewCommanded()
+        {
+            if (Math.Abs(RateMovePrimaryAxis) + Math.Abs(RateMoveSecondaryAxis) > 0) { return true; }
+            switch (SlewState)
+            {
+                case SlewType.SlewNone:
+                case SlewType.SlewSettle:
+                case SlewType.SlewComplete:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
         /// <summary>
         /// AltAz and Polar checks for elevation limits and azimuth slewing limits through flip angle + slew limit
         /// The flip angle is 180 degrees away from the home angle and the slew limit can positive or negative.
@@ -3870,6 +3900,8 @@ namespace GS.Server.SkyTelescope
         /// </summary>
         private static void CheckAxisLimits()
         {
+            var sequence = Interlocked.Read(ref _positionSequence); // read before any position values
+
             // Update GEM flip zone flag - axis must be withing flip angle of the meridian (0 or 180 degrees)
             var axisX = SouthernHemisphere ? -_appAxisX : _appAxisX;
             if (SkySettings.AlignmentMode == AlignmentModes.algGermanPolar)
@@ -3885,8 +3917,10 @@ namespace GS.Server.SkyTelescope
             if (!SkySettings.LimitsOn) // if user shut off the Limits just return
             {
                 LimitAlarm = false;
+                MeridianLimitCheck.Reset();
+                HorizonLimitCheck.Reset();
                 return;
-            } 
+            }
 
             var limitHitX = false;
             var limitHitY = false;
@@ -4002,6 +4036,22 @@ namespace GS.Server.SkyTelescope
 
             // Set the warning indicator light
             LimitAlarm = limitHit;
+
+            // Stopping and parking need the limit on two position samples in a row so one bad read can't stop tracking.
+            // While the mount is being slewed one sample is enough, waiting would let it travel further past the limit.
+            var slewing = IsAxisSlewCommanded();
+            var stable = (sequence & 1) == 0 && Interlocked.Read(ref _positionSequence) == sequence;
+            if (stable || slewing)
+            {
+                meridianLimit = MeridianLimitCheck.Confirm(meridianLimit, sequence / 2, slewing);
+                horizonLimit = HorizonLimitCheck.Confirm(horizonLimit, sequence / 2, slewing);
+            }
+            else
+            {
+                // positions changed while being checked, the next call decides
+                meridianLimit = false;
+                horizonLimit = false;
+            }
 
             // Meridian Triggers
             if (meridianLimit)
@@ -6871,6 +6921,7 @@ namespace GS.Server.SkyTelescope
             _slewSpeedSix = Math.Round(maxRate * 0.4, 3);
             _slewSpeedSeven = Math.Round(maxRate * 0.8, 3);
             SlewSpeedEight = Math.Round(maxRate * 1.0, 3);
+            SkyQueue.MaxSlewRate = maxRate;
 
             var monitorItem = new MonitorEntry
             {
