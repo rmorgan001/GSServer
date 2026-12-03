@@ -242,9 +242,8 @@
     <Reference Include="System.Xml.Linq" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="AlignmentPointTests.cs" />
-    <Compile Include="SphericalPolarTests.cs" />
-    <Compile Include="PolarCartesTests.cs" />
+    <Compile Include="AlignmentDisabledTests.cs" />
+    <Compile Include="SerialResyncTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -255,6 +254,13 @@
     <ProjectReference Include="..\GS.Server\GS.Server.csproj">
       <Project>{6806353a-9c8c-49aa-beaa-27094ac5bdda}</Project>
       <Name>GS.Server</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\GS.Shared\GS.Shared.csproj">
+      <Name>GS.Shared</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\GS.SkyWatcher\GS.SkyWatcher.csproj">
+      <Project>{194A85E4-994C-432B-A25D-48DA75553349}</Project>
+      <Name>GS.SkyWatcher</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>

@@ -33,13 +33,20 @@ namespace GS.Server.Alignment
         #endregion
 
 
-        #region Properties 
+        #region Properties
+        /// <summary>
+        /// Alignment is not available in GSS. While false the model can't be switched on, is not connected
+        /// to the mount and the Alignment tab is not shown, whatever the saved settings say.
+        /// </summary>
+        public static readonly bool IsAvailable = false;
+
         private static bool _isAlignmentOn;
         public static bool IsAlignmentOn
         {
             get => _isAlignmentOn;
             set
             {
+                value = value && IsAvailable;
                 if (_isAlignmentOn == value) return;
                 _isAlignmentOn = value;
                 Properties.Alignment.Default.IsAlignmentOn = value;
