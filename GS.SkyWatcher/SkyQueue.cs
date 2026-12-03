@@ -67,6 +67,10 @@ namespace GS.SkyWatcher
         /// </summary>
         internal static ISerialPort Serial { [MethodImpl(MethodImplOptions.AggressiveInlining)] get; private set; }
         /// <summary>
+        /// Maximum slew rate in degrees per second, used to check position polls
+        /// </summary>
+        public static double MaxSlewRate { get; set; }
+        /// <summary>
         /// Custom Mount :s replacement
         /// </summary>
         internal static int[] CustomMount360Steps { get; private set; }
