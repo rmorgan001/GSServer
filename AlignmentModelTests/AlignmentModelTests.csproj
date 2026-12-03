@@ -242,9 +242,7 @@
     <Reference Include="System.Xml.Linq" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="AlignmentPointTests.cs" />
-    <Compile Include="SphericalPolarTests.cs" />
-    <Compile Include="PolarCartesTests.cs" />
+    <Compile Include="AlignmentDisabledTests.cs" />
     <Compile Include="SerialResyncTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
