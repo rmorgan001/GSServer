@@ -4464,6 +4464,14 @@ namespace GS.Server.SkyTelescope
                 return PierSide.pierUnknown;
             }
 
+            if (SkySettings.AlignmentMode == AlignmentModes.algGermanPolar)
+            {
+                var savedFlip = FlipOnNextGoto;   // don't consume a pending forced flip
+                var axes = Axes.RaDecToAxesXy(new[] { rightAscension, declination });
+                FlipOnNextGoto = savedFlip;
+                return SideOfPierFromAppY(Axes.AxesMountToApp(axes)[1]);
+            }
+
             var flipReq = Axes.IsFlipRequired(new[] { rightAscension, declination });
 
             var monitorItem = new MonitorEntry
@@ -7068,41 +7076,67 @@ namespace GS.Server.SkyTelescope
             }
         }
 
+        private const double PoleTolerance = 1.0; // degrees; within this of the pole the mount has no side
+
         /// <summary>
-        /// Within the meridian limits will check for closest slew
+        /// Within the flip angle limits a forced flip goes to the other side of the pier, a mount at the pole
+        /// goes to the normal (counterweight down) side, otherwise the current side of the pier is kept
         /// </summary>
-        /// <param name="position"></param>
-        /// <returns>axis position that is closest</returns>
+        /// <param name="position">Normal side mount axis position</param>
+        /// <returns>null to use position, otherwise the alternate axis position</returns>
         private static double[] GetAlternatePositionGem(double[] position)
         {
-            // Check Forced flip for a goto
+            // Check forced flip for a goto
             var flipGoto = FlipOnNextGoto;
             FlipOnNextGoto = false;
 
-            // See if the target is within flip angle limits
+            // Both positions must be within the flip angle limits
             if (!IsWithinFlipLimits(position)) { return null; }
             var alt = Axes.GetAltAxisPosition(position);
             if (!IsWithinFlipLimits(alt)) { return null; }
 
-            var cl = ChooseClosestPosition(ActualAxisX, position, alt);  //choose the closest angle to slew 
-            if (flipGoto) // implement the forced flip for a goto
-            {
-                cl = cl == "a" ? "b" : "a"; //choose the farthest angle to slew which will flip
-                var monitorItem = new MonitorEntry
-                {
-                    Datetime = HiResDateTime.UtcNow,
-                    Device = MonitorDevice.Server,
-                    Category = MonitorCategory.Server,
-                    Type = MonitorType.Information,
-                    Method = MethodBase.GetCurrentMethod()?.Name,
-                    Thread = Thread.CurrentThread.ManagedThreadId,
-                    Message = $"flip|{cl}|{ActualAxisX}|{position[0]}|{position[1]}|{alt[0]}|{alt[1]}"
-                };
-                MonitorLog.LogToMonitor(monitorItem);
-            }
+            // position = normal side (counterweight down); alt = the other side
+            var currentApp = Axes.AxesMountToApp(new[] { ActualAxisX, ActualAxisY });
+            var altApp = Axes.AxesMountToApp(alt);
 
-            if (cl != "b") { return null; }
-            return alt;
+            // a target exactly at the pole has no other side
+            if (IsThroughPole(altApp[1]) == IsThroughPole(Axes.AxesMountToApp(position)[1])) { return null; }
+
+            var altIsCurrentSide = IsThroughPole(altApp[1]) == IsThroughPole(currentApp[1]);
+
+            bool useAlt;
+            if (flipGoto) { useAlt = !altIsCurrentSide; }                 // forced flip: other side
+            // at home/pole: normal side. Inside the window the mount has slewed to a near pole target, so it has a side
+            else if (IsNearPole(currentApp[1]) && !IsWithinFlipLimits(currentApp)) { useAlt = false; }
+            else { useAlt = altIsCurrentSide; }                           // keep the current side
+
+            MonitorLog.LogToMonitor(new MonitorEntry
+            {
+                Datetime = HiResDateTime.UtcNow,
+                Device = MonitorDevice.Server,
+                Category = MonitorCategory.Server,
+                Type = MonitorType.Information,
+                Method = MethodBase.GetCurrentMethod()?.Name,
+                Thread = Thread.CurrentThread.ManagedThreadId,
+                Message = $"flipGoto:{flipGoto}|useAlt:{useAlt}|{ActualAxisX}|{ActualAxisY}|{position[0]}|{position[1]}|{alt[0]}|{alt[1]}"
+            });
+
+            return useAlt ? alt : null;
+        }
+
+        // Same test the SideOfPier getter uses on _appAxes.Y
+        private static bool IsThroughPole(double appY) =>
+            !(appY < 90.0000000001 && appY > -90.0000000001);
+
+        private static bool IsNearPole(double appY) =>
+            Math.Abs(Math.Abs(appY) - 90.0) < PoleTolerance;
+
+        // Same mapping as the SideOfPier getter (GEM)
+        private static PierSide SideOfPierFromAppY(double appY)
+        {
+            var through = IsThroughPole(appY);
+            if (SouthernHemisphere) { return through ? PierSide.pierEast : PierSide.pierWest; }
+            return through ? PierSide.pierWest : PierSide.pierEast;
         }
 
         /// <summary>
