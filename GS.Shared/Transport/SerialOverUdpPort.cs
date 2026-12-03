@@ -10,7 +10,6 @@ namespace GS.Shared.Transport
     public sealed class SerialOverUdpPort : UdpClient, ISerialPort
     {
         private readonly IPEndPoint _remoteEndpoint;
-        private SendReceiveState _state;
 
         public SerialOverUdpPort(IPEndPoint remoteEndpoint, TimeSpan readTimeout)
         {
@@ -19,7 +18,13 @@ namespace GS.Shared.Transport
         }
         public int ReadTimeout { get; }
         public bool IsOpen => Client.Connected;
-        public void DiscardInBuffer(){}
+        /// <summary>
+        /// Throws away any datagrams that have arrived and have not been read
+        /// </summary>
+        public void DiscardInBuffer()
+        {
+            while (ReadExisting().Length > 0) { }
+        }
         public void DiscardOutBuffer(){}
         public void Open()
         {
@@ -43,13 +48,34 @@ namespace GS.Shared.Transport
                 throw;
             }
         }
+        /// <summary>
+        /// Returns the next datagram that has arrived, or an empty string. Each datagram is returned once.
+        /// </summary>
         public string ReadExisting()
         {
-            var a = _state?.Cts?.IsCancellationRequested == false && _state?.Received is string received
-                ? received
-                : string.Empty;
-            //Debug.WriteLine("Read: " + _state?.Received);
-            return a;
+            try
+            {
+                if (Client == null || Available <= 0) { return string.Empty; }
+                IPEndPoint ep = null;
+                var bytes = Receive(ref ep);
+                return Encoding.Default.GetString(bytes);
+            }
+            catch (Exception ex)
+            {
+                var monitorItem = new MonitorEntry
+                {
+                    Type = MonitorType.Error,
+                    Category = MonitorCategory.Other,
+                    Datetime = DateTime.UtcNow,
+                    Method = MethodBase.GetCurrentMethod()?.Name,
+                    Thread = Thread.CurrentThread.ManagedThreadId,
+                    Device = MonitorDevice.Server,
+                    Message = $"SerialOverUdpPort|{_remoteEndpoint}|Receive|{ex.Message}"
+                };
+                MonitorLog.LogToMonitor(monitorItem);
+                Client?.Close();
+                return string.Empty;
+            }
         }
         public void Write(string data)
         {
@@ -61,11 +87,7 @@ namespace GS.Shared.Transport
                     bytes[i] = (byte)data[i];
                 }
 
-                var newState = new SendReceiveState(ReadTimeout);
-                var prevState = Interlocked.Exchange(ref _state, newState);
-                prevState?.Cts?.Cancel(false);
-
-                _ = BeginSend(bytes, bytes.Length, EndSendCb, newState);
+                _ = Send(bytes, bytes.Length);
                 // Debug.WriteLine("Cmd: " + Encoding.Default.GetString(bytes));
             }
             catch (Exception ex)
@@ -84,70 +106,5 @@ namespace GS.Shared.Transport
                 throw;
             }
         }
-        private void EndSendCb(IAsyncResult result)
-        {
-            try
-            {
-                if (result.IsCompleted
-                    && result.AsyncState is SendReceiveState state
-                    && EndSend(result) > 0
-                )
-                {
-                    _ = BeginReceive(EndReceiveCb, state);
-                }
-            }
-            catch (Exception ex)
-            {
-                var monitorItem = new MonitorEntry
-                {
-                    Type = MonitorType.Error,
-                    Category = MonitorCategory.Other,
-                    Datetime = DateTime.UtcNow,
-                    Method = MethodBase.GetCurrentMethod()?.Name,
-                    Thread = Thread.CurrentThread.ManagedThreadId,
-                    Device = MonitorDevice.Server,
-                    Message = $"SerialOverUdpPort|{_remoteEndpoint}|Send|{ex.Message}"
-                };
-                MonitorLog.LogToMonitor(monitorItem);
-            }
-        }
-        private void EndReceiveCb(IAsyncResult result)
-        {
-            try
-            {
-                if (result == null){return;}
-                if (!result.IsCompleted){return;}
-                IPEndPoint ep = null;
-                var bytes = EndReceive(result, ref ep);
-                if (!(bytes?.Length > 0)){return;}
-                _state.Received = Encoding.Default.GetString(bytes);
-            }
-            catch (Exception ex)
-            {
-                var monitorItem = new MonitorEntry
-                {
-                    Type = MonitorType.Error,
-                    Category = MonitorCategory.Other,
-                    Datetime = DateTime.UtcNow,
-                    Method = MethodBase.GetCurrentMethod()?.Name,
-                    Thread = Thread.CurrentThread.ManagedThreadId,
-                    Device = MonitorDevice.Server,
-                    Message = $"SerialOverUdpPort|{_remoteEndpoint}|Receive|{ex.Message}"
-                };
-                MonitorLog.LogToMonitor(monitorItem);
-                Client?.Close();
-            }
-        }
-    }
-
-    internal class SendReceiveState
-    {
-        public SendReceiveState(int timeoutMs)
-        {
-            Cts = new CancellationTokenSource(timeoutMs);
-        }
-        public string Received { get; set; }
-        public CancellationTokenSource Cts { get; }
     }
 }
-

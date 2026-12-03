@@ -60,6 +60,8 @@ namespace GS.SkyWatcher
         private bool _lowVoltageEventState; // Low voltage event state
         private const int PollFailureLimit = 5; // Consecutive failed position polls that raise a serial IO error
         private int _pollFailures;
+        private readonly PositionFilter _positionFilter = new PositionFilter(); // rejects impossible position polls
+        private readonly Stopwatch _positionClock = Stopwatch.StartNew();
 
         #endregion
 
@@ -70,6 +72,7 @@ namespace GS.SkyWatcher
         internal void ResetConnection()
         {
             _pollFailures = 0;
+            _positionFilter.Reset();
             _commands.ResetConnection();
         }
 
@@ -916,6 +919,8 @@ namespace GS.SkyWatcher
                     _pollFailures = 0;
                 }
 
+                if (!IsPlausiblePosition(steps)) { return; } // the last good steps stay in place
+
                 SkyQueue.Steps = new[] { steps[0], steps[1] };
             }
             catch (OperationCanceledException)
@@ -928,6 +933,26 @@ namespace GS.SkyWatcher
                     { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Mount, Type = MonitorType.Information, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"{e.Message}" };
                 MonitorLog.LogToMonitor(monitorItem);
             }
+        }
+
+        /// <summary>
+        /// Checks that the axes could have moved from the last good poll to this one, logs a warning if not
+        /// </summary>
+        /// <param name="steps">polled steps of both axes</param>
+        private bool IsPlausiblePosition(double[] steps)
+        {
+            var x = Units.Rad2Deg1(_commands.StepToAngle(AxisId.Axis1, (long)steps[0]));
+            var y = Units.Rad2Deg1(_commands.StepToAngle(AxisId.Axis2, (long)steps[1]));
+            var lastX = _positionFilter.LastX;
+            var lastY = _positionFilter.LastY;
+
+            _positionFilter.MaxRate = SkyQueue.MaxSlewRate;
+            if (_positionFilter.Accept(x, y, _positionClock.Elapsed)) { return true; }
+
+            var monitorItem = new MonitorEntry
+            { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Mount, Type = MonitorType.Warning, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"Position rejected|Degrees:{x}|{y}|Last good:{lastX}|{lastY}|Steps:{steps[0]}|{steps[1]}" };
+            MonitorLog.LogToMonitor(monitorItem);
+            return false;
         }
 
         /// <summary>
@@ -1004,6 +1029,7 @@ namespace GS.SkyWatcher
         internal void SetAxisPosition(AxisId axis, double newValue)
         {
             _commands.SetAxisPosition(axis, newValue);
+            _positionFilter.Reset();
         }
 
         /// <summary>
@@ -1014,6 +1040,7 @@ namespace GS.SkyWatcher
         internal void SetAxisPositionCounter(AxisId axis, int newValue)
         {
             _commands.SetAxisPositionCounter(axis, newValue);
+            _positionFilter.Reset();
         }
 
         /// <summary>
@@ -1194,7 +1221,7 @@ namespace GS.SkyWatcher
         internal void InitializeAxes()
         {
             _commands.InitializeAxes();
-
+            _positionFilter.Reset();
         }
 
         /// <summary>
