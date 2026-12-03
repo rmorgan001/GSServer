@@ -7898,6 +7898,7 @@ namespace GS.Server.SkyTelescope
 
         private static void ConnectAlignmentModel()
         {
+            if (!AlignmentSettings.IsAvailable) { return; } // connecting loads and saves the alignment points file
             AlignmentModel.Connect(HomeAxes.X, HomeAxes.Y, StepsPerRevolution, AlignmentSettings.ClearModelOnStartup);
         }
 

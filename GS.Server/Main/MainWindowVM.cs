@@ -387,7 +387,7 @@ namespace GS.Server.Main
                     }
                     break;
                 case "Alignment":
-                    if (SkySettings.AlignmentMode != AlignmentModes.algAltAz && Settings.Settings.AlignmentTabVisible)
+                    if (AlignmentSettings.IsAvailable && SkySettings.AlignmentMode != AlignmentModes.algAltAz && Settings.Settings.AlignmentTabVisible)
                     {
                         if (!PageViewModels.Contains(_alignmentVm))
                         {
