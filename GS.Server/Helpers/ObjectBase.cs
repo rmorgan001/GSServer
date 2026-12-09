@@ -36,6 +36,7 @@ namespace GS.Server.Helpers
         protected ObjectBase()
         {
             InstanceId = SkySystem.GetId();
+            SkySystem.Register(InstanceId);
 
             // We increment the global count of objects.
             var objects = GSServer.CountObject();

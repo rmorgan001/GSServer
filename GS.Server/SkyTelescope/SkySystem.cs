@@ -22,6 +22,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Ports;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -33,14 +34,33 @@ namespace GS.Server.SkyTelescope
     {
         public static event PropertyChangedEventHandler StaticPropertyChanged;
         private static long _idCount;
-        public static readonly ConcurrentDictionary<long, bool> ConnectStates;
+        public static readonly ConcurrentDictionary<long, ClientInfo> ConnectStates;
+        private static readonly object HardwareLock = new object();
+        private static int _pendingOps;
+        private static long _totalConnects;
+        private static long _totalDisconnects;
+
+        /// <summary>
+        /// Per COM object connection record, created with the object and removed when it is released
+        /// </summary>
+        public class ClientInfo
+        {
+            public bool Connected;
+            public int ConnectRequests;
+            public int DisconnectRequests;
+            public int ConnectFailures;
+        }
+
+        /// <summary>
+        /// True when the mount was connected from the UI or command line
+        /// </summary>
+        public static bool UiConnected { get; private set; }
 
         static SkySystem()
         {
-            ConnectStates = new ConcurrentDictionary<long, bool>();
+            ConnectStates = new ConcurrentDictionary<long, ClientInfo>();
             _idCount = 0;
             DiscoverSerialDevices();
-            Connecting = false;
         }
 
         public static ISerialPort Serial { get; private set; }
@@ -60,85 +80,140 @@ namespace GS.Server.SkyTelescope
             }
         }
 
-        public static bool Connected => ConnectStates.Count > 0;
+        /// <summary>
+        /// Hardware is up and held by the UI or at least one ASCOM client
+        /// </summary>
+        public static bool Connected => !Connecting && SkyServer.IsMountRunning && (UiConnected || ConnectedCount > 0);
 
         /// <summary>
         /// Number of driver instances currently registered as connected
         /// </summary>
-        public static int ConnectedCount => ConnectStates.Count;
+        public static int ConnectedCount => ConnectStates.Values.Count(c => c.Connected);
 
-        public static bool Connecting { get; set; }
+        public static bool Connecting => Volatile.Read(ref _pendingOps) > 0;
 
         public static Exception Error { get; private set; }
 
         public static ConnectType ConnType { get; private set; }
 
-        public static void SetConnected(long id, bool value)
+        /// <summary>
+        /// Creates the connection record for a new COM object
+        /// </summary>
+        public static void Register(long id)
         {
-            // add or remove the instance, this is done once regardless of the number of calls
-            if (value)
-            {
-                if (!Connected) {Connecting = true;}
-
-                var notAlreadyPresent = ConnectStates.TryAdd(id, true);
-
-                if (Connected)
-                {
-                    if (!SkyServer.IsMountRunning)
-                    {
-                        try
-                        {
-                            SkyServer.IsMountRunning = true;
-                            var connectionTimer = Stopwatch.StartNew();
-                            // Wait for two server event loop updates or 5 second timeout
-                            while (SkyServer.LoopCounter < 2 && connectionTimer.ElapsedMilliseconds < 5000)
-                                Thread.Sleep(100);
-                        }
-                        finally
-                        {
-                            // A failed start must not leave Connecting stuck true
-                            Connecting = false;
-                        }
-                    }
-                }
-
-                var monitorItem = new MonitorEntry
-                {
-                    Datetime = Principles.HiResDateTime.UtcNow,
-                    Device = MonitorDevice.Server,
-                    Category = MonitorCategory.Server,
-                    Type = MonitorType.Information,
-                    Method = MethodBase.GetCurrentMethod()?.Name,
-                    Thread = Thread.CurrentThread.ManagedThreadId,
-                    Message = $"Add|{id}|{notAlreadyPresent}"
-                };
-                MonitorLog.LogToMonitor(monitorItem);
-            }
-            else
-            {
-                if (ConnectStates.Count == 1) {Connecting = true;}
-
-                var successfullyRemoved = ConnectStates.TryRemove(id, out _);
-                LogRemove(id, successfullyRemoved, null, MonitorType.Information);
-            }
-            Connecting = false;
+            ConnectStates.TryAdd(id, new ClientInfo());
         }
 
         /// <summary>
-        /// Removes the connection entry of a driver instance whose COM object has been released.
-        /// Safe to call from the finalizer thread, it deliberately does not touch <see cref="Connecting"/>.
+        /// Blocking connect or disconnect of one client. Throws if the mount fails to start.
+        /// </summary>
+        public static void SetConnected(long id, bool value)
+        {
+            lock (HardwareLock)
+            {
+                var info = ConnectStates.GetOrAdd(id, _ => new ClientInfo());
+                if (value)
+                {
+                    info.ConnectRequests++;
+                    Interlocked.Increment(ref _totalConnects);
+                    try
+                    {
+                        EnsureHardwareRunning();
+                        info.Connected = true;
+                    }
+                    catch
+                    {
+                        info.ConnectFailures++;
+                        LogClient(id, "ConnectFailed", info);
+                        throw;
+                    }
+                }
+                else
+                {
+                    info.DisconnectRequests++;
+                    Interlocked.Increment(ref _totalDisconnects);
+                    info.Connected = false;
+                }
+                LogClient(id, value ? "Connect" : "Disconnect", info);
+            }
+        }
+
+        /// <summary>
+        /// Non-blocking connect or disconnect. Connecting is true on return unless already in the requested state.
+        /// </summary>
+        public static void BeginSetConnected(long id, bool value)
+        {
+            lock (HardwareLock)
+            {
+                if (ConnectStates.TryGetValue(id, out var info) && info.Connected == value && (!value || Connected)) return;
+                Interlocked.Increment(ref _pendingOps);
+            }
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try { SetConnected(id, value); }
+                catch (Exception ex) { Error = ex; }
+                finally { Interlocked.Decrement(ref _pendingOps); }
+            });
+        }
+
+        private static void EnsureHardwareRunning()
+        {
+            if (SkyServer.IsMountRunning) return;
+
+            // Clients registered against hardware that has since stopped are stale
+            foreach (var c in ConnectStates.Values) c.Connected = false;
+
+            Interlocked.Increment(ref _pendingOps);
+            try
+            {
+                SkyServer.IsMountRunning = true;
+                var connectionTimer = Stopwatch.StartNew();
+                // Wait for two server event loop updates or 5 second timeout
+                while (SkyServer.LoopCounter < 2 && connectionTimer.ElapsedMilliseconds < 5000)
+                    Thread.Sleep(100);
+                if (!SkyServer.IsMountRunning || SkyServer.SerialIoFailed)
+                    throw new InvalidOperationException($"Mount failed to start|{SkySettings.Mount}|{SkySettings.Port}|{Error?.Message}");
+            }
+            catch
+            {
+                // roll back a half started mount
+                try { if (SkyServer.IsMountRunning) SkyServer.IsMountRunning = false; } catch { /* original error is reported */ }
+                throw;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pendingOps);
+            }
+        }
+
+        /// <summary>
+        /// Called when the UI starts or stops the mount. Any ASCOM connections are cleared as the hardware state changed.
+        /// </summary>
+        public static void SetUiConnected(bool value)
+        {
+            lock (HardwareLock)
+            {
+                foreach (var c in ConnectStates.Values) c.Connected = false;
+                UiConnected = value;
+            }
+        }
+
+        /// <summary>
+        /// Removes the record of a driver instance whose COM object has been released.
         /// </summary>
         /// <param name="id">driver instance id</param>
         /// <param name="reason">why the entry is being removed, for the log</param>
-        /// <returns>true if the instance was still registered as connected</returns>
+        /// <returns>true if the instance was still connected</returns>
         public static bool ReleaseInstance(long id, string reason)
         {
-            var removed = ConnectStates.TryRemove(id, out _);
-            LogRemove(id, removed, reason, removed ? MonitorType.Warning : MonitorType.Information);
-            return removed;
+            var removed = ConnectStates.TryRemove(id, out var info);
+            var wasConnected = removed && info.Connected;
+            LogClient(id, $"Release|{reason}", info, wasConnected ? MonitorType.Warning : MonitorType.Debug);
+            return wasConnected;
         }
 
-        private static void LogRemove(long id, bool removed, string reason, MonitorType type)
+        private static void LogClient(long id, string action, ClientInfo info, MonitorType type = MonitorType.Debug)
         {
             var monitorItem = new MonitorEntry
             {
@@ -148,7 +223,7 @@ namespace GS.Server.SkyTelescope
                 Type = type,
                 Method = "SetConnected",
                 Thread = Thread.CurrentThread.ManagedThreadId,
-                Message = reason == null ? $"Remove|{id}|{removed}" : $"Remove|{id}|{removed}|{reason}"
+                Message = $"{action}|{id}|Connected|{info?.Connected}|Connects|{info?.ConnectRequests}|Disconnects|{info?.DisconnectRequests}|Failures|{info?.ConnectFailures}|TotalConnects|{Interlocked.Read(ref _totalConnects)}|TotalDisconnects|{Interlocked.Read(ref _totalDisconnects)}|Clients|{ConnectedCount}|UI|{UiConnected}"
             };
             MonitorLog.LogToMonitor(monitorItem);
         }

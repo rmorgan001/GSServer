@@ -182,6 +182,9 @@ namespace GS.Server
                 }
                 LogCom("ExitIf", $"GSServer: Exiting|Objects|{ObjectsCount}|Locks|{ServerLockCount}|Connections|{connections}");
 
+                try { if (SkyServer.IsMountRunning) SkyServer.IsMountRunning = false; }
+                catch (Exception ex) { LogCom("ExitIf", $"Error stopping mount|{ex.Message}", MonitorType.Error); }
+
                 var wParam = new UIntPtr(0);
                 var lParam = new IntPtr(0);
                 NativeMethods.PostThreadMessage(MainThreadId, 0x0012, wParam, lParam);

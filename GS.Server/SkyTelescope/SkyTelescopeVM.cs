@@ -7722,6 +7722,7 @@ namespace GS.Server.SkyTelescope
                         return;
                     }
                     SkyServer.IsMountRunning = !SkyServer.IsMountRunning;
+                    SkySystem.SetUiConnected(SkyServer.IsMountRunning);
                 }
 
                 if (!SkyServer.IsMountRunning)
