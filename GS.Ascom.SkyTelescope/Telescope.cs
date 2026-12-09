@@ -465,7 +465,7 @@ namespace ASCOM.GS.Sky.Telescope
         {
             get
             {
-                var r = SkySystem.Connected && !SkySystem.Connecting && !SkyServer.SerialIoFailed && !SkyServer.IsSkyWatcherSerialRecoveryActive;
+                var r = SkySystem.Connected;
                 var monitorItem = new MonitorEntry
                 { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Debug, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $" {r}" };
                 MonitorLog.LogToMonitor(monitorItem);
@@ -476,7 +476,8 @@ namespace ASCOM.GS.Sky.Telescope
                 var monitorItem = new MonitorEntry
                 { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Information, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $" {value}|{InstanceId}" };
                 MonitorLog.LogToMonitor(monitorItem);
-                SkySystem.SetConnected(InstanceId, value);
+                try { SkySystem.SetConnected(InstanceId, value); }
+                catch (Exception ex) { throw new DriverException($"Connected: {ex.Message}", ex); }
             }
         }
 
@@ -1388,7 +1389,7 @@ namespace ASCOM.GS.Sky.Telescope
         /// </remarks>
         public void Connect()
         {
-            Connected = true;
+            SkySystem.BeginSetConnected(InstanceId, true);
             var monitorItem = new MonitorEntry
             { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Information, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = "true" };
             MonitorLog.LogToMonitor(monitorItem);
@@ -1416,7 +1417,7 @@ namespace ASCOM.GS.Sky.Telescope
         /// </remarks>
         public void Disconnect()
         {
-            Connected = false;
+            SkySystem.BeginSetConnected(InstanceId, false);
             var monitorItem = new MonitorEntry
             { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Information, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = "false" };
             MonitorLog.LogToMonitor(monitorItem);
@@ -2040,7 +2041,7 @@ namespace ASCOM.GS.Sky.Telescope
         /// </summary>
         private void CheckConnected(string member)
         {
-            if (SkySystem.ConnectStates.ContainsKey(InstanceId) && !SkySystem.Connecting) return;
+            if (SkySystem.Connected) return;
 
             var monitorItem = new MonitorEntry
             { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Warning, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"{member}|{InstanceId}|Not connected" };
