@@ -1,40 +1,5 @@
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
-# This workflow will build, test, sign and package a WPF or Windows Forms desktop application
-# built on .NET Core.
-# To learn how to migrate your existing application to .NET Core,
-# refer to https://docs.microsoft.com/en-us/dotnet/desktop-wpf/migration/convert-project-from-net-framework
-#
-# To configure this workflow:
-#
-# 1. Configure environment variables
-# GitHub sets default environment variables for every workflow run.  
-# Replace the variables relative to your project in the "env" section below.
-# 
-# 2. Signing
-# Generate a signing certificate in the Windows Application 
-# Packaging Project or add an existing signing certificate to the project.
-# Next, use PowerShell to encode the .pfx file using Base64 encoding
-# by running the following Powershell script to generate the output string:
-# 
-# $pfx_cert = Get-Content '.\SigningCertificate.pfx' -Encoding Byte
-# [System.Convert]::ToBase64String($pfx_cert) | Out-File 'SigningCertificate_Encoded.txt'
-#
-# Open the output file, SigningCertificate_Encoded.txt, and copy the
-# string inside. Then, add the string to the repo as a GitHub secret
-# and name it "Base64_Encoded_Pfx."
-# For more information on how to configure your signing certificate for 
-# this workflow, refer to https://github.com/microsoft/github-actions-for-desktop-apps#signing
-#
-# Finally, add the signing certificate password to the repo as a secret and name it "Pfx_Key".
-# See "Build the Windows Application Packaging project" below to see how the secret is used.
-#
-# For more information on GitHub Actions, refer to https://github.com/features/actions
-# For a complete CI/CD sample to get started with GitHub Action workflows for Desktop Applications,
-# refer to https://github.com/microsoft/github-actions-for-desktop-apps
+# Builds and tests GSSolution in Debug and Release on every push and pull request to master, weekly, and by hand.
+# A version tag (e.g. v1.2.3.3) also creates a GitHub pre-release, once the build and tests have passed.
 
 name: Main Workflow
 
@@ -46,63 +11,60 @@ on:
     branches: [ master ]
   schedule:
     - cron: "0 18 * * 0"
-    
+  workflow_dispatch:
+
 env:
-    FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        configuration: [Debug,Release]
+        configuration: [ Debug, Release ]
 
-    # runs-on: windows-2025-vs2026 # this was tested on 5/12/26
-    runs-on: windows-latest  # For a list of available runner types, refer to 
-                             # https://help.github.com/en/actions/reference/workflow-syntax-for-github-actions#jobsjob_idruns-on
-                             
-    env:    
-      Solution_Name: GSSolution.sln           # Replace with your solution name, i.e. MyWpfApp.sln.
-      #ACTIONS_ALLOW_UNSECURE_COMMANDS: true  # https://github.blog/changelog/2020-10-01-github-actions-deprecating-set-env-and-add-path-commands/
-          
+    # XInputInterface is a C++ project on the v145 toolset, which only Visual Studio 2026 has.
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+
+    env:
+      Solution_Name: GSSolution.sln
+
     steps:
-    
-      - name: Check Code
-        shell: powershell
-        run: |
-          dotnet nuget locals all --clear
-          
       - name: Checkout
-        uses: actions/checkout@v5 #v3 to v4
+        uses: actions/checkout@v5
+
+      # Every project targets .NET Framework (4.7.2 / 4.8.1): Visual Studio's MSBuild builds them all,
+      # so no .NET SDK setup is needed.
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v3
+
+      # RestorePackagesConfig also restores the projects that still use packages.config (AlignmentModelTests).
+      - name: Restore
+        run: msbuild $env:Solution_Name /t:Restore /p:RestorePackagesConfig=true /p:Configuration=${{ matrix.configuration }} "/p:Platform=Any CPU"
+
+      - name: Build
+        run: msbuild $env:Solution_Name /m /p:Configuration=${{ matrix.configuration }} "/p:Platform=Any CPU"
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $vstest = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find '**\vstest.console.exe' | Select-Object -First 1
+          if (-not $vstest) { throw 'vstest.console.exe not found' }
+          & $vstest "AlignmentModelTests\bin\${{ matrix.configuration }}\AlignmentModelTests.dll" /Logger:trx /ResultsDirectory:TestResults
+          if ($LASTEXITCODE) { throw "Tests failed ($LASTEXITCODE)" }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
-          fetch-depth: 0
-          
-      # fix for error NU1101: Unable to find package    
-      # - name: Clean
-      #  run: dotnet clean $env:Solution_Name -c Debug && dotnet nuget locals all --clear
-
-
-    # Install the .NET Core workload
-      - name: Install .NET Core
-        uses: actions/setup-dotnet@v5 #v3 to v4
-        with:
-          dotnet-version: 3.1.x
-
-    # Add MSBuild to the PATH: https://github.com/microsoft/setup-msbuild
-      - name: Add msbuild to PATH
-        uses: microsoft/setup-msbuild@v3 #2008f912f56e61277eefaac6d1888b750582aa16 v1.1 to v2
-        
-    # Restore the application to populate the obj folder with RuntimeIdentifiers
-      - name: Restore the application
-        run: msbuild $env:Solution_Name /t:Restore /p:Configuration=$env:Configuration 
-        env: 
-           Configuration: ${{ matrix.configuration }}
-
-   # - name: Upload a Build Artifact
-    #  uses: actions/upload-artifact@v1
-    #  with: 
-    #    name: GSServerBundle
-    #    # A file, directory or wildcard pattern that describes what to upload
-    #    path: "./Builds/Release"
+          name: test-results-${{ matrix.configuration }}
+          path: TestResults
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Creates a GitHub pre-release when a version tag (e.g. v1.2.3.3) is pushed.
   # Release notes are built from the commit messages since the previous tag.
