@@ -874,6 +874,33 @@ namespace GS.SkyWatcher
                     // String32ToInt expects a leading "="
                     var axis1Position = String32ToInt("=" + response.Substring(1, 8), true, _resolutionFactor[(int)AxisId.Axis1]);
                     var axis2Position = String32ToInt("=" + response.Substring(9, 8), true, _resolutionFactor[(int)AxisId.Axis2]);
+
+                    if (MonitorLog.GetJEntries)
+                    {
+                        var datetime = HiResDateTime.UtcNow;
+                        var thread = Thread.CurrentThread.ManagedThreadId;
+                        MonitorLog.LogToMonitor(new MonitorEntry
+                        {
+                            Datetime = datetime,
+                            Device = MonitorDevice.Telescope,
+                            Category = MonitorCategory.Mount,
+                            Type = MonitorType.Data,
+                            Method = "AxesSteps",
+                            Thread = thread,
+                            Message = $"steps1|null|{axis1Position}"
+                        });
+                        MonitorLog.LogToMonitor(new MonitorEntry
+                        {
+                            Datetime = datetime,
+                            Device = MonitorDevice.Telescope,
+                            Category = MonitorCategory.Mount,
+                            Type = MonitorType.Data,
+                            Method = "AxesSteps",
+                            Thread = thread,
+                            Message = $"steps2|null|{axis2Position}"
+                        });
+                    }
+
                     return new double[] { axis1Position, axis2Position };
                 }
                 else

@@ -193,25 +193,23 @@ namespace GS.Server.Alignment
             Stroke = new SolidColorPaint(SKColors.LightCoral) { StrokeThickness = 1 },
             Fill = null,
             Values = SkyServer.AlignmentModel.AlignmentPoints,
-            Mapping = (alignmentPoint, point) =>
-            {
-                point.PrimaryValue = alignmentPoint.UnsyncedCartesian.x;
-                point.SecondaryValue = -alignmentPoint.UnsyncedCartesian.y;
-            },
+            Mapping = (alignmentPoint, _) =>
+                new LiveChartsCore.Kernel.Coordinate(
+                    alignmentPoint.UnsyncedCartesian.x,
+                    -alignmentPoint.UnsyncedCartesian.y),
             GeometrySize = 10,
         };
 
-        private ScatterSeries<AlignmentPoint, SquareGeometry> _syncedScatterSeries =
-            new ScatterSeries<AlignmentPoint, SquareGeometry>
+        private ScatterSeries<AlignmentPoint, RectangleGeometry> _syncedScatterSeries =
+            new ScatterSeries<AlignmentPoint, RectangleGeometry>
             {
                 Stroke = new SolidColorPaint(SKColors.LightGreen) { StrokeThickness = 1 },
                 Fill = null,
                 Values = SkyServer.AlignmentModel.AlignmentPoints,
-                Mapping = (alignmentPoint, point) =>
-                {
-                    point.PrimaryValue = alignmentPoint.SyncedCartesian.x;
-                    point.SecondaryValue = -alignmentPoint.SyncedCartesian.y;
-                },
+                Mapping = (alignmentPoint, _) =>
+                    new LiveChartsCore.Kernel.Coordinate(
+                        alignmentPoint.SyncedCartesian.x,
+                        -alignmentPoint.SyncedCartesian.y),
                 GeometrySize = 10
             };
 
@@ -224,11 +222,10 @@ namespace GS.Server.Alignment
                 Stroke = new SolidColorPaint(SKColors.Green) { StrokeThickness = 4 },
                 Fill = null,
                 Values = SkyServer.AlignmentModel.CurrentPoint,
-                Mapping = (coord, point) =>
-                {
-                    point.PrimaryValue = coord.x ;
-                    point.SecondaryValue = -coord.y ;
-                },
+                Mapping = (coord, _) =>
+                    new LiveChartsCore.Kernel.Coordinate(
+                        coord.x,
+                        -coord.y),
                 GeometrySize = 15,
                 GeometryFill = new SolidColorPaint(SKColors.Red.WithAlpha(90)),
                 GeometryStroke = new SolidColorPaint(SKColors.Red.WithAlpha(90))
@@ -237,11 +234,10 @@ namespace GS.Server.Alignment
             new LineSeries<AlignmentPoint>
             {
                 Values = SkyServer.AlignmentModel.ChartTrianglePoints,
-                Mapping = (alignmentPoint, point) =>
-                {
-                    point.PrimaryValue = alignmentPoint.SyncedCartesian.x ;
-                    point.SecondaryValue = -alignmentPoint.SyncedCartesian.y ;
-                },
+                Mapping = (alignmentPoint, _) =>
+                    new LiveChartsCore.Kernel.Coordinate(
+                        alignmentPoint.SyncedCartesian.x,
+                        -alignmentPoint.SyncedCartesian.y),
                 Fill = null,
                 Stroke = new SolidColorPaint(SKColors.Green) {StrokeThickness = 1},
                 LineSmoothness=0,
@@ -251,11 +247,10 @@ namespace GS.Server.Alignment
             new LineSeries<AlignmentPoint>
             {
                 Values = SkyServer.AlignmentModel.ChartTrianglePoints,
-                Mapping = (alignmentPoint, point) =>
-                {
-                    point.PrimaryValue = alignmentPoint.UnsyncedCartesian.x;
-                    point.SecondaryValue = -alignmentPoint.UnsyncedCartesian.y;
-                },
+                Mapping = (alignmentPoint, _) =>
+                    new LiveChartsCore.Kernel.Coordinate(
+                        alignmentPoint.UnsyncedCartesian.x,
+                        -alignmentPoint.UnsyncedCartesian.y),
                 Fill = null,
                 Stroke = new SolidColorPaint(SKColors.Red) {StrokeThickness = 1},
                 LineSmoothness=0,
@@ -267,11 +262,10 @@ namespace GS.Server.Alignment
                 Stroke = null,
                 Fill = null,
                 Values = SkyServer.AlignmentModel.ChartNearestPoint,
-                Mapping = (alignmentPoint, point) =>
-                {
-                    point.PrimaryValue = alignmentPoint.x;
-                    point.SecondaryValue = -alignmentPoint.y;
-                },
+                Mapping = (alignmentPoint, _) =>
+                    new LiveChartsCore.Kernel.Coordinate(
+                        alignmentPoint.x,
+                        -alignmentPoint.y),
                 GeometrySize = 30,
                 GeometryFill = null,
                 GeometryStroke = new SolidColorPaint(SKColors.Green)
@@ -338,24 +332,22 @@ namespace GS.Server.Alignment
                 Stroke = new SolidColorPaint(SKColors.LightGray) { StrokeThickness = 2 },
                 Fill = null,
                 Values = SelectedAlignmentPointList,
-                Mapping = (alignmentPoint, point) =>
-                {
-                    point.PrimaryValue = alignmentPoint.UnsyncedCartesian.x;
-                    point.SecondaryValue = -alignmentPoint.UnsyncedCartesian.y;
-                },
+                Mapping = (alignmentPoint, _) =>
+                    new LiveChartsCore.Kernel.Coordinate(
+                        alignmentPoint.UnsyncedCartesian.x,
+                        -alignmentPoint.UnsyncedCartesian.y),
                 GeometrySize = 14,
             });
             // Synced selected point
-            ChartData.Add(new ScatterSeries<AlignmentPoint, SquareGeometry>
+            ChartData.Add(new ScatterSeries<AlignmentPoint, RectangleGeometry>
             {
                 Stroke = new SolidColorPaint(SKColors.LightGray) { StrokeThickness = 2 },
                 Fill = null,
                 Values = SelectedAlignmentPointList,
-                Mapping = (alignmentPoint, point) =>
-                {
-                    point.PrimaryValue = alignmentPoint.SyncedCartesian.x;
-                    point.SecondaryValue = -alignmentPoint.SyncedCartesian.y;
-                },
+                Mapping = (alignmentPoint, _) =>
+                    new LiveChartsCore.Kernel.Coordinate(
+                        alignmentPoint.SyncedCartesian.x,
+                        -alignmentPoint.SyncedCartesian.y),
                 GeometrySize = 14
             });
 
@@ -435,7 +427,7 @@ namespace GS.Server.Alignment
             }
         }
 
-        private void ScatterSeries_DataPointerDown(LiveChartsCore.Kernel.Sketches.IChartView chart, IEnumerable<LiveChartsCore.Kernel.ChartPoint<AlignmentPoint, SquareGeometry, LabelGeometry>> points)
+        private void ScatterSeries_DataPointerDown(LiveChartsCore.Kernel.Sketches.IChartView chart, IEnumerable<LiveChartsCore.Kernel.ChartPoint<AlignmentPoint, RectangleGeometry, LabelGeometry>> points)
         {
             if (points != null)
             {
