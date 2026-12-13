@@ -103,7 +103,10 @@ namespace GS.Simulator
         internal void AxesSteps()
         {
             var z = FactorSteps();
-            var x = Convert.ToDouble(_ioSerial.Send($"degrees|{Axis.Axis1}")) * z;
+            // "degreesx|degreesy|ticks", read as one so the two axes and the time belong together
+            var position = _ioSerial.Send("position").Split('|');
+            var x = Convert.ToDouble(position[0]) * z;
+            var sampleTimeUtc = new DateTime(Convert.ToInt64(position[2]), DateTimeKind.Utc);
 
             //put in for capture tracking in charts
             var stepsX = _ioSerial.Send($"steps|{Axis.Axis1}");
@@ -111,7 +114,7 @@ namespace GS.Simulator
             { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Mount, Type = MonitorType.Data, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"steps1|{null}|{stepsX}" };
             MonitorLog.LogToMonitor(monitorItem);
 
-            var y = Convert.ToDouble(_ioSerial.Send($"degrees|{Axis.Axis2}")) * z;
+            var y = Convert.ToDouble(position[1]) * z;
 
             //put in for capture tracking in charts
             var stepsY = _ioSerial.Send($"steps|{Axis.Axis2}");
@@ -120,7 +123,7 @@ namespace GS.Simulator
             MonitorLog.LogToMonitor(monitorItem);
 
             var d = new[] { x , y };
-            MountQueue.Steps = d;
+            MountQueue.SetSteps(d, sampleTimeUtc);
         }
 
         /// <summary>

@@ -119,14 +119,21 @@ namespace GS.SkyWatcher
         /// <summary>
         /// current steps, main property used to update Server and UI
         /// </summary>
-        public static double[] Steps
+        public static double[] Steps => _steps;
+
+        /// <summary>
+        /// When the axes were at <see cref="Steps"/>, UTC
+        /// </summary>
+        public static DateTime StepsTime { get; private set; }
+
+        /// <summary>
+        /// Publishes a position read together with the time it applies to
+        /// </summary>
+        internal static void SetSteps(double[] steps, DateTime sampleTimeUtc)
         {
-            get => _steps;
-            set
-            {
-                _steps = value;
-                OnStaticPropertyChanged();
-            }
+            _steps = steps;
+            StepsTime = sampleTimeUtc;
+            OnStaticPropertyChanged(nameof(Steps));
         }
         #endregion
 
