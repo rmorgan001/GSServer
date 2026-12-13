@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using GS.Server.SkyTelescope;
 using GS.Simulator;
@@ -72,6 +73,19 @@ namespace AlignmentModelTests
 
         [TestMethod]
         public void RightAscensionUsesSiderealTimeOfTheSample()
+        {
+            // SkyServer creates an ASCOM Util as it loads, which needs the ASCOM Platform installed
+            if (Type.GetTypeFromProgID("ASCOM.Utilities.Util") == null)
+            {
+                Assert.Inconclusive("Needs the ASCOM Platform to be installed");
+            }
+
+            CheckRightAscensionUsesSampleTime();
+        }
+
+        // Kept apart so that nothing from ASCOM is loaded on a machine without it
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CheckRightAscensionUsesSampleTime()
         {
             // Set up what connecting to the simulator would: the mount type and its steps per degree
             SkySettings.Mount = MountType.Simulator;
