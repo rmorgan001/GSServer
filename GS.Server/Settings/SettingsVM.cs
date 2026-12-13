@@ -770,6 +770,10 @@ namespace GS.Server.Settings
                         }
                     }, _ctsMonitor);
             }
+            catch (OperationCanceledException)
+            {
+                // Cancelled during shutdown; ignore
+            }
             catch (Exception ex)
             {
                 var monitorItem = new MonitorEntry
@@ -1395,6 +1399,9 @@ namespace GS.Server.Settings
 
         private void OpenDialog(string msg, string caption = null)
         {
+            // No application (e.g. shutting down): nothing to show a dialog on
+            if (Application.Current == null) return;
+
             if (IsDialogOpen)
             {
                 OpenDialogWin(msg, caption);

@@ -305,6 +305,7 @@ namespace GS.SkyWatcher
                         var trackingRateRa = _trackingRates[0];    // current speed set from AxisSlew
                         var trackingSpeedRa = _trackingSpeeds[0];   // current speed set from AxisSlew
                         bool changeDirection = false; // change direction of motion
+                        bool wasStopped = false; // axis was at rest before the pulse
                         bool slewingForward = true; // current axis direction of motion
                         try
                         {
@@ -348,6 +349,7 @@ namespace GS.SkyWatcher
                             {
                                 var speedInt = CalculateSpeed(AxisId.Axis1, applyRate);  // Calculate required mount speed
                                 var axesStatus = _commands.GetAxisStatus(AxisId.Axis1); // Get axis status
+                                wasStopped = axesStatus.FullStop;
                                 slewingForward = axesStatus.SlewingForward; // Get current direction of motion
                                 changeDirection = slewingForward != (applyRate >= 0.0);
                                 if (changeDirection) // Need to change direction of motion
@@ -414,6 +416,11 @@ namespace GS.SkyWatcher
                                 if (restoreTracking && _commands.SupportAdvancedCommandSet && _commands.AllowAdvancedCommandSet)
                                 {
                                     _commands.AxisSlew_Advanced(AxisId.Axis1, trackingRateRa);
+                                }
+                                else if (restoreTracking && (wasStopped || trackingSpeedRa < 3))
+                                {
+                                    // No valid tracking speed to restore (a period below 3 is never valid), leave the axis at rest
+                                    _commands.AxisStop(AxisId.Axis1);
                                 }
                                 else if (restoreTracking)
                                 {
