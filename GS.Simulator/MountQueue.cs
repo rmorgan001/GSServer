@@ -187,7 +187,7 @@ namespace GS.Simulator
             //var commandTypesToLog = new string[]{};
 
             // Always capture basic metrics for Warning/Information detection (minimal overhead)
-            DateTime dequeuedAt = default;
+            var dequeuedAt = HiResDateTime.UtcNow;
             var queueDepth = _commandBlockingCollection.Count;
 
             // Only capture detailed data if diagnostics enabled
@@ -239,7 +239,7 @@ namespace GS.Simulator
                     }
 
                     // Calculate queue wait time for both diagnostic logging and performance monitoring
-                    var queueWaitMs = (executionStart - dequeuedAt).TotalMilliseconds;
+                    var queueWaitMs = (dequeuedAt - command.CreatedUtc).TotalMilliseconds;
 
                     // Log diagnostic timing info only when Debug logging is enabled
                     if (diagnosticsEnabled)

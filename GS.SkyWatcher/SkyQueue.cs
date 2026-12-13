@@ -300,7 +300,7 @@ namespace GS.SkyWatcher
                         { RaiseSerialIoError(command.Exception); }
 
                     // Calculate queue wait time for both diagnostic logging and performance monitoring
-                    var queueWaitMs = (executionStart - dequeuedAt).TotalMilliseconds;
+                    var queueWaitMs = (dequeuedAt - command.CreatedUtc).TotalMilliseconds;
 
                     // Log diagnostic timing info only when Debug logging is enabled
                     if (diagnosticsEnabled)
