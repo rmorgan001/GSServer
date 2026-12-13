@@ -44,6 +44,19 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <!-- GS.Server expects the ASCOM Platform to supply these at run time, so the tests carry their own copies -->
+    <Reference Include="ASCOM.Astrometry, Version=6.0.0.0, Culture=neutral, PublicKeyToken=565de7938946fba7">
+      <HintPath>..\packages\ASCOM7.BuildEnvironment.Support.7.0.0\lib\net40\ASCOM.Astrometry.dll</HintPath>
+    </Reference>
+    <Reference Include="ASCOM.DeviceInterfaces, Version=6.0.0.0, Culture=neutral, PublicKeyToken=565de7938946fba7">
+      <HintPath>..\packages\ASCOM7.BuildEnvironment.Support.7.0.0\lib\net40\ASCOM.DeviceInterfaces.dll</HintPath>
+    </Reference>
+    <Reference Include="ASCOM.Exceptions, Version=6.0.0.0, Culture=neutral, PublicKeyToken=565de7938946fba7">
+      <HintPath>..\packages\ASCOM.Exception.Library.7.0.0\lib\net472\ASCOM.Exceptions.dll</HintPath>
+    </Reference>
+    <Reference Include="ASCOM.Utilities, Version=6.0.0.0, Culture=neutral, PublicKeyToken=565de7938946fba7">
+      <HintPath>..\packages\ASCOM7.BuildEnvironment.Support.7.0.0\lib\net40\ASCOM.Utilities.dll</HintPath>
+    </Reference>
     <Reference Include="Azure.Core, Version=1.65.0.0, Culture=neutral, PublicKeyToken=92742159e12e44c8, processorArchitecture=MSIL">
       <HintPath>..\packages\Azure.Core.1.65.0\lib\net472\Azure.Core.dll</HintPath>
     </Reference>
