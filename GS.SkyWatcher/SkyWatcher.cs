@@ -904,7 +904,7 @@ namespace GS.SkyWatcher
             try
             {
                 // One attempt so a dead link is noticed quickly, the poll repeats anyway
-                var steps = _commands.GetAxisStepsNaN(Commands.PollAttempts);
+                var steps = _commands.GetAxisStepsNaN(out var sampleTimeUtc, Commands.PollAttempts);
 
                 if (double.IsNaN(steps[0]) || double.IsNaN(steps[1]))
                 {
@@ -928,7 +928,7 @@ namespace GS.SkyWatcher
 
                 if (!IsPlausiblePosition(steps)) { return; } // the last good steps stay in place
 
-                SkyQueue.Steps = new[] { steps[0], steps[1] };
+                SkyQueue.SetSteps(new[] { steps[0], steps[1] }, sampleTimeUtc);
             }
             catch (OperationCanceledException)
             {

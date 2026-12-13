@@ -2056,68 +2056,73 @@ namespace GS.Server.SkyTelescope
         /// <summary>
         /// current micro steps, used to update SkyServer and UI
         /// </summary>
-        public static double[] Steps
+        public static double[] Steps => _steps;
+
+        /// <summary>
+        /// Applies a position read from the mount
+        /// </summary>
+        /// <param name="steps">Axis positions</param>
+        /// <param name="sampleTimeUtc">When the axes were at those positions. RA depends on the sidereal
+        /// time at that moment, not at the time the position is processed</param>
+        public static void SetSteps(double[] steps, DateTime sampleTimeUtc)
         {
-            get => _steps;
-            set
+            _steps = steps;
+            var lst = GetLocalSiderealTime(sampleTimeUtc);
+
+            //Implement Pec
+            PecCheck();
+
+            double[] axes;
+            Interlocked.Increment(ref _positionSequence); // odd while the values used by the limit checks change
+            try
             {
-                _steps = value;
+                //Convert Positions to degrees
+                var rawPositions = new[] { ConvertStepsToDegrees(_steps[0], 0), ConvertStepsToDegrees(_steps[1], 1) };
+                UpdateMountLimitStatus(rawPositions);
 
-                //Implement Pec
-                PecCheck();
-
-                double[] axes;
-                Interlocked.Increment(ref _positionSequence); // odd while the values used by the limit checks change
-                try
-                {
-                    //Convert Positions to degrees
-                    var rawPositions = new[] { ConvertStepsToDegrees(_steps[0], 0), ConvertStepsToDegrees(_steps[1], 1) };
-                    UpdateMountLimitStatus(rawPositions);
-
-                    // Convert to axis position from physical position
-                    rawPositions = GetUnsyncedAxes(rawPositions);
+                // Convert to axis position from physical position
+                rawPositions = GetUnsyncedAxes(rawPositions);
 
 
-                    // UI diagnostics in degrees
-                    ActualAxisX = rawPositions[0];
-                    ActualAxisY = rawPositions[1];
+                // UI diagnostics in degrees
+                ActualAxisX = rawPositions[0];
+                ActualAxisY = rawPositions[1];
 
-                    // convert positions to local app axes
-                    axes = Axes.AxesMountToApp(rawPositions);
+                // convert positions to local app axes
+                axes = Axes.AxesMountToApp(rawPositions);
 
-                    // store local app axes to track positions
-                    _appAxes.X = axes[0];
-                    _appAxes.Y = axes[1];
+                // store local app axes to track positions
+                _appAxes.X = axes[0];
+                _appAxes.Y = axes[1];
 
-                    // UI diagnostics for local app exes
-                    AppAxisX = axes[0];
-                    AppAxisY = axes[1];
+                // UI diagnostics for local app exes
+                AppAxisX = axes[0];
+                AppAxisY = axes[1];
 
-                    // Calculate mount Alt/Az
-                    var altAz = Axes.AxesXyToAzAlt(axes);
-                    Azimuth = altAz[0];
-                    Altitude = altAz[1];
-                }
-                finally
-                {
-                    Interlocked.Increment(ref _positionSequence);
-                }
-
-                // Calculate top-o-centric Ra/Dec
-                var raDec = Axes.AxesXyToRaDec(axes);
-                RightAscension = raDec[0];
-                Declination = raDec[1];
-
-                // Calculate EquatorialSystem Property Ra/Dec for UI
-                var xy = Transforms.InternalToCoordType(raDec[0], raDec[1]);
-                RightAscensionXForm = xy.X;
-                DeclinationXForm = xy.Y;
-
-                // LHA is only valid once RA has come from real mount steps
-                Lha = Coordinate.Ra2Ha12(RightAscensionXForm, SiderealTime);
-
-                OnStaticPropertyChanged();
+                // Calculate mount Alt/Az
+                var altAz = Axes.AxesXyToAzAlt(axes);
+                Azimuth = altAz[0];
+                Altitude = altAz[1];
             }
+            finally
+            {
+                Interlocked.Increment(ref _positionSequence);
+            }
+
+            // Calculate top-o-centric Ra/Dec
+            var raDec = Axes.AxesXyToRaDec(axes, lst);
+            RightAscension = raDec[0];
+            Declination = raDec[1];
+
+            // Calculate EquatorialSystem Property Ra/Dec for UI
+            var xy = Transforms.InternalToCoordType(raDec[0], raDec[1]);
+            RightAscensionXForm = xy.X;
+            DeclinationXForm = xy.Y;
+
+            // LHA is only valid once RA has come from real mount steps
+            Lha = Coordinate.Ra2Ha12(RightAscensionXForm, lst);
+
+            OnStaticPropertyChanged(nameof(Steps));
         }
 
         /// <summary>
@@ -8110,7 +8115,7 @@ namespace GS.Server.SkyTelescope
                     IsPulseGuidingDec = SkyQueue.IsPulseGuidingDec;
                     break;
                 case "Steps":
-                    Steps = SkyQueue.Steps;
+                    SetSteps(SkyQueue.Steps, SkyQueue.StepsTime);
                     MountPositionUpdated = true;
                     break;
             }
@@ -8126,7 +8131,7 @@ namespace GS.Server.SkyTelescope
                     IsPulseGuidingDec = MountQueue.IsPulseGuidingDec;
                     break;
                 case "Steps":
-                    Steps = MountQueue.Steps;
+                    SetSteps(MountQueue.Steps, MountQueue.StepsTime);
                     MountPositionUpdated = true;
                     break;
             }

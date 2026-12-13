@@ -247,6 +247,7 @@
   <ItemGroup>
     <Compile Include="AlignmentDisabledTests.cs" />
     <Compile Include="SerialResyncTests.cs" />
+    <Compile Include="PositionTimeTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -257,6 +258,12 @@
     <ProjectReference Include="..\GS.Server\GS.Server.csproj">
       <Project>{6806353a-9c8c-49aa-beaa-27094ac5bdda}</Project>
       <Name>GS.Server</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\GS.Principle\GS.Principles.csproj">
+      <Name>GS.Principles</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\GS.Simulator\GS.Simulator.csproj">
+      <Name>GS.Simulator</Name>
     </ProjectReference>
     <ProjectReference Include="..\GS.Shared\GS.Shared.csproj">
       <Name>GS.Shared</Name>

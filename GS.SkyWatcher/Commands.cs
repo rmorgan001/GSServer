@@ -850,11 +850,14 @@ namespace GS.SkyWatcher
         /// If either position cannot be retrieved, the corresponding value will be <see cref="double.NaN"/>.
         /// </summary>
         /// <remarks>An <see cref="OperationCanceledException"/> is rethrown.</remarks>
+        /// <param name="positionTimeUtc">When the mount reported axis 1, the hour angle axis: half way between
+        /// sending its request and receiving the reply</param>
         /// <param name="attempts">The maximum number of attempts for each mount command.</param>
         /// <returns>An array containing the positions of Axis 1 and Axis 2, in that order, or two <see cref="double.NaN"/>
         /// values if either position cannot be retrieved.</returns>
-        internal double[] GetAxisStepsNaN(int attempts = MaxCmdAttempts)
+        internal double[] GetAxisStepsNaN(out DateTime positionTimeUtc, int attempts = MaxCmdAttempts)
         {
+            positionTimeUtc = HiResDateTime.UtcNow;
             var msg = string.Empty;
             var axisPrefix = string.Empty; // only set when a single axis command is in flight
             try
@@ -862,7 +865,9 @@ namespace GS.SkyWatcher
                 if (SupportAdvancedCommandSet && AllowAdvancedCommandSet)
                 {
                     msg = ":X10F00000000";
+                    var sent = HiResDateTime.UtcNow;
                     var response = CmdToMount(AxisId.Axis1, 'X', "0F00000000", true, attempts); // 0x0F（’0F’）: Position reading of both axes
+                    positionTimeUtc = MidPoint(sent, HiResDateTime.UtcNow);
                     // response format is "=RRRRRRRRDDDDDDDDTTTTTTTTTTTTTTTT"
                     if (string.IsNullOrEmpty(response) || response.Length != 33)
                     {
@@ -907,7 +912,9 @@ namespace GS.SkyWatcher
                 {
                     msg = ":j1";
                     axisPrefix = "Axis1|";
+                    var sent = HiResDateTime.UtcNow;
                     var response = CmdToMount(AxisId.Axis1, 'j', null, true, attempts);
+                    positionTimeUtc = MidPoint(sent, HiResDateTime.UtcNow);
                     if (string.IsNullOrEmpty(response)) return new double[] { double.NaN, double.NaN };
                     var iAxis1Position = StringToLong(response);
                     iAxis1Position -= 0x00800000;
@@ -932,6 +939,8 @@ namespace GS.SkyWatcher
                 return new double[] { double.NaN, double.NaN };
             }
         }
+
+        private static DateTime MidPoint(DateTime start, DateTime end) => start.AddTicks((end - start).Ticks / 2);
 
         /// <summary>
         /// j or X0003 Gets axis position steps
