@@ -595,14 +595,27 @@ namespace ASCOM.GS.Sky.Telescope
                     try { deviceState.Add(new StateValue(nameof(ITelescopeV4.Slewing), Slewing)); } catch (Exception ex) { LogMessage(MonitorType.Warning, "DeviceState", ex.Message); }
                     try { deviceState.Add(new StateValue(nameof(ITelescopeV4.Tracking), SkyServer.Tracking || SkyServer.SlewState == SlewType.SlewRaDec)); } catch (Exception ex) { LogMessage(MonitorType.Warning, "DeviceState", ex.Message); }
                     try { deviceState.Add(new StateValue(nameof(ITelescopeV4.UTCDate), HiResDateTime.UtcNow)); } catch (Exception ex) { LogMessage(MonitorType.Warning, "DeviceState", ex.Message); }
-                    try { deviceState.Add(new StateValue(DateTime.Now)); } catch (Exception ex) { LogMessage(MonitorType.Warning, "DeviceState", ex.Message); }
+                    try { deviceState.Add(new StateValue(HiResDateTime.UtcNow)); } catch (Exception ex) { LogMessage(MonitorType.Warning, "DeviceState", ex.Message); }
 
                     var r = new StateValueCollection(deviceState);
 
                     for (var index = 0; index < r.Count; index++)
                     {
                         var a = r[index];
-                        msg += $"{a.Name}-{a.Value}|";
+                        string v;
+                        switch (a.Value)
+                        {
+                            case DateTime dt:
+                                v = $"{dt.ToString("o", System.Globalization.CultureInfo.InvariantCulture)}";
+                                break;
+                            case IFormattable f:
+                                v = f.ToString(null, System.Globalization.CultureInfo.InvariantCulture);
+                                break;
+                            default:
+                                v = a.Value?.ToString();
+                                break;
+                        }
+                        msg += $"{a.Name}-{v}|";
                     }
 
                     var monitorItem = new MonitorEntry
@@ -1216,7 +1229,7 @@ namespace ASCOM.GS.Sky.Telescope
                 var r = HiResDateTime.UtcNow;
 
                 var monitorItem = new MonitorEntry
-                { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Data, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = $"{r}" };
+                { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Driver, Type = MonitorType.Data, Method = MethodBase.GetCurrentMethod()?.Name, Thread = Thread.CurrentThread.ManagedThreadId, Message = r.ToString("o", System.Globalization.CultureInfo.InvariantCulture) };
                 MonitorLog.LogToMonitor(monitorItem);
 
                 return r;
