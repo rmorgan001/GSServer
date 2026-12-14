@@ -1817,7 +1817,7 @@ namespace GS.Server.SkyTelescope
             set
             {
                 _rateRaDec.Y = value;
-                ActionRateRaDec(); // Update the mount tracking rate
+                ActionRateRaDec(false, true); // Update the mount tracking rate
 
                 var monitorItem = new MonitorEntry
                 {
@@ -1848,7 +1848,7 @@ namespace GS.Server.SkyTelescope
             set
             {
                 _rateRaDec.X = value;
-                ActionRateRaDec(); // Update the mount tracking rate
+                ActionRateRaDec(true, false); // Update the mount tracking rate
 
                 var monitorItem = new MonitorEntry
                     {
@@ -1873,7 +1873,9 @@ namespace GS.Server.SkyTelescope
         /// <summary>
         /// Action Ra and Dec tracking rate offsets
         /// </summary>
-        private static void ActionRateRaDec()
+        /// <param name="raChanged">The RA offset changed</param>
+        /// <param name="decChanged">The Dec offset changed</param>
+        private static void ActionRateRaDec(bool raChanged = true, bool decChanged = true)
         {
             // If tracking is on then change the mount tracking rate
             if (Tracking)
@@ -1885,7 +1887,10 @@ namespace GS.Server.SkyTelescope
                     // set predictor parameters ready for tracking
                     SkyPredictor.Set(raDec[0], raDec[1], _rateRaDec.X, _rateRaDec.Y);
                 }
-                SetTracking();
+                // Only polar mounts map each offset to a single axis; alt-az needs both
+                var polar = SkySettings.AlignmentMode != AlignmentModes.algAltAz;
+                // wait so the offset is active when the property setter returns
+                SetTracking(true, !polar || raChanged, !polar || decChanged);
             }
             else
             {
@@ -2318,6 +2323,35 @@ namespace GS.Server.SkyTelescope
                     _mountPositionUpdated = value;
                 }
             }
+        }
+
+        /// <summary>
+        /// Requests a fresh position from the mount and waits for it, so client reads
+        /// are not up to DisplayInterval old. On timeout the last cached position is used.
+        /// </summary>
+        /// <param name="waitMs">Maximum time to wait in milliseconds</param>
+        /// <returns>True if a fresh position arrived</returns>
+        public static bool WaitUpdateMountPosition(int waitMs = 250)
+        {
+            if (!IsMountRunning) { return false; }
+
+            MountPositionUpdated = false;
+            UpdateSteps();
+            var stopwatch = Stopwatch.StartNew();
+            while (!MountPositionUpdated && stopwatch.ElapsedMilliseconds < waitMs) Thread.Sleep(1);
+            if (MountPositionUpdated) { return true; }
+
+            MonitorLog.LogToMonitor(new MonitorEntry
+            {
+                Datetime = HiResDateTime.UtcNow,
+                Device = MonitorDevice.Server,
+                Category = MonitorCategory.Server,
+                Type = MonitorType.Warning,
+                Method = MethodBase.GetCurrentMethod()?.Name,
+                Thread = Thread.CurrentThread.ManagedThreadId,
+                Message = "Timeout waiting for position update"
+            });
+            return false;
         }
 
         /// <summary>
@@ -6946,12 +6980,16 @@ namespace GS.Server.SkyTelescope
         /// <summary>
         /// Set tracking on or off
         /// </summary>
-        private static void SetTracking()
+        /// <param name="waitForCompletion">When true, blocks until the mount has acknowledged the queued tracking commands</param>
+        /// <param name="updateAxis1">False to leave the primary axis command unsent</param>
+        /// <param name="updateAxis2">False to leave the secondary axis command unsent</param>
+        private static void SetTracking(bool waitForCompletion = false, bool updateAxis1 = true, bool updateAxis2 = true)
         {
             if (!IsMountRunning) { return; }
 
             double rateChange = 0;
             Vector rate;
+            var pendingCommands = new List<Action>();
             // Set rate change for tracking mode
             switch (_trackingMode)
             {
@@ -6989,21 +7027,33 @@ namespace GS.Server.SkyTelescope
                             }
                             rate = SkyGetRate();
                             // Tracking applied unless MoveAxis is active
-                            if (!MovePrimaryAxisActive)
-                                _ = new CmdAxisTracking(0, Axis.Axis1, rate.X);
-                            if (!MoveSecondaryAxisActive)
-                                _ = new CmdAxisTracking(0, Axis.Axis2, rate.Y);
+                            if (!MovePrimaryAxisActive && updateAxis1)
+                            {
+                                var simCmdX = new CmdAxisTracking(0, Axis.Axis1, rate.X);
+                                pendingCommands.Add(() => MountQueue.GetCommandResult(simCmdX));
+                            }
+                            if (!MoveSecondaryAxisActive && updateAxis2)
+                            {
+                                var simCmdY = new CmdAxisTracking(0, Axis.Axis2, rate.Y);
+                                pendingCommands.Add(() => MountQueue.GetCommandResult(simCmdY));
+                            }
                             break;
                         case AlignmentModes.algPolar:
                         case AlignmentModes.algGermanPolar:
-                            if (!MovePrimaryAxisActive) // Set current tracking rate and RA tracking rate offset (0 if not sidereal)
+                            if (!MovePrimaryAxisActive && updateAxis1) // Set current tracking rate and RA tracking rate offset (0 if not sidereal)
                             {
-                                _ = new CmdAxisTracking(0, Axis.Axis1, rateChange);
+                                var simTrack = new CmdAxisTracking(0, Axis.Axis1, rateChange);
+                                pendingCommands.Add(() => MountQueue.GetCommandResult(simTrack));
                             }
-                            _ = new CmdRaDecRate(0, Axis.Axis1, GetRaRateDirection(_rateRaDec.X));
-                            if (!MoveSecondaryAxisActive) // Set Dec tracking rate offset (0 if not sidereal)
+                            if (updateAxis1)
                             {
-                                _ = new CmdRaDecRate(0, Axis.Axis2, GetDecRateDirection(_rateRaDec.Y));
+                                var simRaRate = new CmdRaDecRate(0, Axis.Axis1, GetRaRateDirection(_rateRaDec.X));
+                                pendingCommands.Add(() => MountQueue.GetCommandResult(simRaRate));
+                            }
+                            if (!MoveSecondaryAxisActive && updateAxis2) // Set Dec tracking rate offset (0 if not sidereal)
+                            {
+                                var simDecRate = new CmdRaDecRate(0, Axis.Axis2, GetDecRateDirection(_rateRaDec.Y));
+                                pendingCommands.Add(() => MountQueue.GetCommandResult(simDecRate));
                             }
                             break;
                         default:
@@ -7040,13 +7090,24 @@ namespace GS.Server.SkyTelescope
                     }
 
                     rate = SkyGetRate(); // Get current tracking  including RA and Dec offsets
-                    if (!MovePrimaryAxisActive)
-                        _ = new SkyAxisSlew(0, AxisId.Axis1, rate.X);
-                    if (!MoveSecondaryAxisActive)
-                        _ = new SkyAxisSlew(0, AxisId.Axis2, rate.Y);
+                    if (!MovePrimaryAxisActive && updateAxis1)
+                    {
+                        var skyCmdX = new SkyAxisSlew(0, AxisId.Axis1, rate.X);
+                        pendingCommands.Add(() => SkyQueue.GetCommandResult(skyCmdX));
+                    }
+                    if (!MoveSecondaryAxisActive && updateAxis2)
+                    {
+                        var skyCmdY = new SkyAxisSlew(0, AxisId.Axis2, rate.Y);
+                        pendingCommands.Add(() => SkyQueue.GetCommandResult(skyCmdY));
+                    }
                     break;
                 default:
                     throw new ArgumentOutOfRangeException();
+            }
+
+            if (waitForCompletion)
+            {
+                foreach (var wait in pendingCommands) { wait(); }
             }
 
             // don't log if pec is on
