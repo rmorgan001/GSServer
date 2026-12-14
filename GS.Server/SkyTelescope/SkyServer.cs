@@ -2059,15 +2059,19 @@ namespace GS.Server.SkyTelescope
         public static double[] Steps => _steps;
 
         /// <summary>
-        /// Applies a position read from the mount
+        /// Applies a position that came with the time it was read, as the simulator's does
         /// </summary>
         /// <param name="steps">Axis positions</param>
         /// <param name="sampleTimeUtc">When the axes were at those positions. RA depends on the sidereal
         /// time at that moment, not at the time the position is processed</param>
         public static void SetSteps(double[] steps, DateTime sampleTimeUtc)
         {
+            ApplySteps(steps, GetLocalSiderealTime(sampleTimeUtc));
+        }
+
+        private static void ApplySteps(double[] steps, double lst)
+        {
             _steps = steps;
-            var lst = GetLocalSiderealTime(sampleTimeUtc);
 
             //Implement Pec
             PecCheck();
@@ -8115,7 +8119,8 @@ namespace GS.Server.SkyTelescope
                     IsPulseGuidingDec = SkyQueue.IsPulseGuidingDec;
                     break;
                 case "Steps":
-                    SetSteps(SkyQueue.Steps, SkyQueue.StepsTime);
+                    // A real mount does not say when it read its position, use the sidereal time noted before asking
+                    ApplySteps(SkyQueue.Steps, SiderealTime);
                     MountPositionUpdated = true;
                     break;
             }

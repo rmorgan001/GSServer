@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -49,29 +50,6 @@ namespace AlignmentModelTests
         }
 
         [TestMethod]
-        public void SerialPositionTimeIsTheMiddleOfTheAxis1Exchange()
-        {
-            // axis 1 answers quickly, axis 2 slowly
-            var port = new DelayedReplyPort((command, n) => new[]
-            {
-                command[2] == '1' ? Tuple.Create(20, "=E80380") : Tuple.Create(150, "=D00780")
-            });
-            SkyQueue.Start(port, new[] { 0, 0 }, new[] { 0.0, 0.0 });
-            try
-            {
-                var before = GS.Principles.HiResDateTime.UtcNow;
-                SkyQueue.GetCommandResult(new SkyUpdateSteps(SkyQueue.NewId));
-
-                var lagMs = (SkyQueue.StepsTime - before).TotalMilliseconds;
-                Assert.IsTrue(lagMs >= 0 && lagMs < 80, $"Time stamped {lagMs:F1} ms after the poll started");
-            }
-            finally
-            {
-                SkyQueue.Stop();
-            }
-        }
-
-        [TestMethod]
         public void RightAscensionUsesSiderealTimeOfTheSample()
         {
             // SkyServer creates an ASCOM Util as it loads, which needs the ASCOM Platform installed
@@ -101,6 +79,55 @@ namespace AlignmentModelTests
             // Same hour angle 10 s later: RA has advanced by 10 sidereal-rate seconds
             var advance = ((second - first + 36) % 24 - 12) * 3600;
             Assert.AreEqual(10.027, advance, 0.001);
+        }
+
+        [TestMethod]
+        public void RealMountPositionUsesTheServersSiderealTime()
+        {
+            if (Type.GetTypeFromProgID("ASCOM.Utilities.Util") == null)
+            {
+                Assert.Inconclusive("Needs the ASCOM Platform to be installed");
+            }
+
+            CheckRealMountPositionUsesTheServersSiderealTime();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CheckRealMountPositionUsesTheServersSiderealTime()
+        {
+            SkySettings.Mount = MountType.SkyWatcher;
+            var radiansPerStep = 2 * Math.PI / 9024000;
+            typeof(SkyServer).GetProperty("FactorStep", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                .SetValue(null, new[] { radiansPerStep, radiansPerStep });
+            var siderealTime = typeof(SkyServer).GetProperty(nameof(SkyServer.SiderealTime));
+            var positionFromQueue = typeof(SkyServer).GetMethod("PropertyChangedSkyQueue", BindingFlags.Static | BindingFlags.NonPublic);
+            var stepsChanged = new object[] { null, new PropertyChangedEventArgs("Steps") };
+
+            var port = new DelayedReplyPort((command, n) => new[]
+            {
+                command[2] == '1' ? Tuple.Create(5, "=E80380") : Tuple.Create(5, "=D00780")
+            });
+            SkyQueue.Start(port, new[] { 0, 0 }, new[] { 0.0, 0.0 });
+            try
+            {
+                SkyQueue.GetCommandResult(new SkyUpdateSteps(SkyQueue.NewId));
+
+                // The same position converted with the server's sidereal time at 5 h, then at 6 h
+                siderealTime.SetValue(null, 5.0);
+                positionFromQueue.Invoke(null, stepsChanged);
+                var first = SkyServer.RightAscension;
+                siderealTime.SetValue(null, 6.0);
+                positionFromQueue.Invoke(null, stepsChanged);
+                var second = SkyServer.RightAscension;
+
+                var advance = (second - first + 36) % 24 - 12;
+                Assert.AreEqual(1.0, advance, 0.000001);
+            }
+            finally
+            {
+                SkyQueue.Stop();
+                SkySettings.Mount = MountType.Simulator;
+            }
         }
     }
 }
