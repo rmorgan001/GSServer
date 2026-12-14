@@ -120,6 +120,7 @@ namespace ASCOM.GS.Sky.Telescope
                 CheckConnected("Altitude");
                 CheckSerialIO("Altitude");
                 CheckCapability(SkySettings.CanAltAz, "Altitude", false);
+                SkyServer.WaitUpdateMountPosition();
                 var r = SkyServer.Altitude;
 
                 var monitorItem = new MonitorEntry
@@ -203,6 +204,7 @@ namespace ASCOM.GS.Sky.Telescope
                 CheckConnected("Azimuth");
                 CheckSerialIO("Azimuth");
                 CheckCapability(SkySettings.CanAltAz, "Azimuth", false);
+                SkyServer.WaitUpdateMountPosition();
                 var r = SkyServer.Azimuth;
 
                 var monitorItem = new MonitorEntry
@@ -503,6 +505,7 @@ namespace ASCOM.GS.Sky.Telescope
                 CheckConnected("Declination");
                 CheckSerialIO("Declination");
                 CheckCapability(SkySettings.CanEquatorial, "Declination", false);
+                SkyServer.WaitUpdateMountPosition();
                 var dec = SkyServer.DeclinationXForm;
 
                 var monitorItem = new MonitorEntry
@@ -547,9 +550,9 @@ namespace ASCOM.GS.Sky.Telescope
                 {
                     throw new InvalidOperationException(" DeclinationRate - cannot set rate because TrackingRate is not Sidereal");
                 }
+                if (Math.Abs(SkyServer.RateDecOrg - value) < 1e-9) { return; }
                 SkyServer.RateDecOrg = value;
                 SkyServer.RateDec = Conversions.ArcSec2Deg(value);
-                Thread.Sleep(20);
             }
         }
 
@@ -576,6 +579,7 @@ namespace ASCOM.GS.Sky.Telescope
             {
                 CheckConnected("DeviceState");
                 CheckSerialIO("DeviceState");
+                SkyServer.WaitUpdateMountPosition(); // one refresh covers Alt/Az and RA/Dec
                 string msg = null;
                 try
                 {
@@ -834,6 +838,7 @@ namespace ASCOM.GS.Sky.Telescope
                 CheckConnected("RightAscension");
                 CheckSerialIO("RightAscension");
                 CheckCapability(SkySettings.CanEquatorial, "RightAscension", false);
+                SkyServer.WaitUpdateMountPosition();
                 var ra = SkyServer.RightAscensionXForm;
 
                 var monitorItem = new MonitorEntry
@@ -885,9 +890,9 @@ namespace ASCOM.GS.Sky.Telescope
                 {
                     throw new InvalidOperationException(" RightAscensionRate - cannot set rate because TrackingRate is not Sidereal");
                 }
+                if (Math.Abs(SkyServer.RateRaOrg - value) < 1e-9) { return; }
                 SkyServer.RateRaOrg = value;
                 SkyServer.RateRa = Conversions.ArcSec2Deg(Conversions.SideSec2ArcSec(value));
-                Thread.Sleep(20);
             }
         }
 

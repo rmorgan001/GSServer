@@ -62,6 +62,17 @@ namespace GS.SkyWatcher
         private bool _replyOutstanding;                                 // A sent command may still have a reply on the way, guarded by _syncObject
         private readonly int[] _stepsPerRev = { 0, 0 };                 // From mount :a or :X0002
         private readonly int[] _resolutionFactor = { 1, 1 };            // Step division factor from :a and :X0002
+        private static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        internal static readonly TimeSpan ClockPlausibleTolerance = TimeSpan.FromSeconds(1);   // a mount time further from the PC than this is not used
+        internal static readonly TimeSpan ClockResyncThreshold = TimeSpan.FromMilliseconds(100); // drift beyond the poll's own timing uncertainty that starts a resync
+        internal static readonly TimeSpan ClockResyncInterval = TimeSpan.FromSeconds(30);      // least time between clock sets
+        private const int ClockProbeCount = 3;                          // 0B round trips timed before the clock is set
+        private const long ClockLow16Max = 0xD900;                      // the mount recommends the low 16 bits of a set time are 0 to 0xD900
+        private bool _clockSet;                                         // The mount clock holds UTC as Unix microseconds
+        private bool _clockWarned;                                      // The implausible clock warning is given once per connection
+        private bool _clockLimitLogged;                                 // The resync rate limit is logged once until the next set
+        private bool _clockResyncPending;                               // Drift was seen, resync after the poll that saw it
+        private DateTime _lastClockSetUtc = DateTime.MinValue;
 
         #endregion
 
@@ -133,6 +144,8 @@ namespace GS.SkyWatcher
             GetHighSpeedRatio(AxisId.Axis2);
             //
             InitializeAxes();
+            // Advanced command set mounts report the time of each position, which needs the mount clock to be UTC
+            SetMountClock();
             // Inquire Axis Position
             GetStartupPosition(AxisId.Axis1);
             GetStartupPosition(AxisId.Axis2);
@@ -867,7 +880,8 @@ namespace GS.SkyWatcher
                     msg = ":X10F00000000";
                     var sent = HiResDateTime.UtcNow;
                     var response = CmdToMount(AxisId.Axis1, 'X', "0F00000000", true, attempts); // 0x0F（’0F’）: Position reading of both axes
-                    positionTimeUtc = MidPoint(sent, HiResDateTime.UtcNow);
+                    var received = HiResDateTime.UtcNow;
+                    positionTimeUtc = MidPoint(sent, received);
                     // response format is "=RRRRRRRRDDDDDDDDTTTTTTTTTTTTTTTT"
                     if (string.IsNullOrEmpty(response) || response.Length != 33)
                     {
@@ -876,6 +890,8 @@ namespace GS.SkyWatcher
                         MonitorLog.LogToMonitor(monitorItem);
                         return new double[] { double.NaN, double.NaN };
                     }
+                    positionTimeUtc = MountClockTime(response.Substring(17, 16), positionTimeUtc, received - sent);
+
                     // String32ToInt expects a leading "="
                     var axis1Position = String32ToInt("=" + response.Substring(1, 8), true, _resolutionFactor[(int)AxisId.Axis1]);
                     var axis2Position = String32ToInt("=" + response.Substring(9, 8), true, _resolutionFactor[(int)AxisId.Axis2]);
@@ -941,6 +957,147 @@ namespace GS.SkyWatcher
         }
 
         private static DateTime MidPoint(DateTime start, DateTime end) => start.AddTicks((end - start).Ticks / 2);
+
+        private static long ToUnixMicroseconds(DateTime utc) => (utc - UnixEpoch).Ticks / 10;
+
+        /// <summary>
+        /// True once the mount clock has been set to UTC, so the time in a :X10F reply can be used
+        /// </summary>
+        internal bool MountClockSet => _clockSet;
+
+        /// <summary>
+        /// X0B Sets the mount clock to the current UTC as Unix microseconds. Advanced command set only.
+        /// The round trip of the command is timed first, then the clock is set to the time the mount will
+        /// receive it. If the mount does not answer properly the clock is not used and positions
+        /// are timed from the poll as before.
+        /// </summary>
+        /// <param name="resync">True when repeating the set because the clock drifted</param>
+        /// <returns>True if the clock was set</returns>
+        internal bool SetMountClock(bool resync = false)
+        {
+            if (!resync)
+            {
+                _clockWarned = false;
+                _clockLimitLogged = false;
+            }
+            _clockSet = false;
+            _clockResyncPending = false;
+            if (!SupportAdvancedCommandSet || !AllowAdvancedCommandSet) { return false; }
+
+            _lastClockSetUtc = HiResDateTime.UtcNow;
+            try
+            {
+                var roundTrip = TimeSpan.MaxValue;
+                for (var i = 0; i < ClockProbeCount; i++)
+                {
+                    var sent = HiResDateTime.UtcNow;
+                    var reply = CmdToMount(AxisId.Axis1, 'X', "0B" + LongToHex64(ToUnixMicroseconds(sent)), true, 1);
+                    var elapsed = HiResDateTime.UtcNow - sent;
+                    if (string.IsNullOrEmpty(reply)) { continue; }
+                    if (elapsed < roundTrip) { roundTrip = elapsed; }
+                }
+
+                if (roundTrip == TimeSpan.MaxValue)
+                {
+                    LogClock(MonitorType.Warning, "No valid reply to :X10B, mount time not used");
+                    return false;
+                }
+
+                var half = TimeSpan.FromTicks(roundTrip.Ticks / 2);
+                DateTime setAt;
+                long micros;
+                for (var tries = 0; ; tries++)
+                {
+                    setAt = HiResDateTime.UtcNow;
+                    micros = ToUnixMicroseconds(setAt + half);
+                    if ((micros & 0xFFFF) <= ClockLow16Max || tries >= 20) { break; }
+                    Thread.Sleep(1);
+                }
+
+                var response = CmdToMount(AxisId.Axis1, 'X', "0B" + LongToHex64(micros), true, 1);
+                if (string.IsNullOrEmpty(response) || response.Length != 17)
+                {
+                    LogClock(MonitorType.Warning, $"Invalid reply to :X10B: {response ?? "null"}, mount time not used");
+                    return false;
+                }
+
+                var reported = HexToInt64(response.Substring(1, 16));
+                _clockSet = true;
+                _clockLimitLogged = false;
+                LogClock(MonitorType.Information, $"Mount clock set|{(resync ? "Resync" : "Init")}|RoundTripMs:{roundTrip.TotalMilliseconds:F1}|SetMicros:{micros}|ReplyMicros:{reported}");
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LogClock(MonitorType.Warning, $"Setting mount clock failed, mount time not used|{ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Sets the clock again if the last poll saw it drift. Called once the poll has been published
+        /// </summary>
+        internal void ResyncClockIfPending()
+        {
+            if (!_clockResyncPending) { return; }
+            SetMountClock(true);
+        }
+
+        /// <summary>
+        /// The time of a position poll from the time the mount reports. Positions are timed from the poll if
+        /// the clock is not set, or the mount time is not close to the PC time.
+        /// </summary>
+        /// <param name="timeHex">16 hex characters, microseconds</param>
+        /// <param name="pollMidUtc">The middle of the poll exchange</param>
+        /// <param name="roundTrip">The time the exchange took</param>
+        private DateTime MountClockTime(string timeHex, DateTime pollMidUtc, TimeSpan roundTrip)
+        {
+            if (!_clockSet) { return pollMidUtc; }
+
+            long micros;
+            try { micros = HexToInt64(timeHex); }
+            catch (FormatException) { return pollMidUtc; }
+
+            var driftMicros = micros < 0 ? long.MaxValue : Math.Abs(micros - ToUnixMicroseconds(pollMidUtc));
+            var plausible = driftMicros <= ClockPlausibleTolerance.Ticks / 10;
+
+            // Half the round trip is how far the mount time can be from the middle of the exchange
+            var excessMicros = driftMicros == long.MaxValue ? long.MaxValue : driftMicros - roundTrip.Ticks / 20;
+            if (excessMicros > ClockResyncThreshold.Ticks / 10 && !_clockResyncPending)
+            {
+                if (HiResDateTime.UtcNow - _lastClockSetUtc >= ClockResyncInterval)
+                {
+                    _clockResyncPending = true;
+                    LogClock(MonitorType.Warning, plausible
+                        ? $"Mount clock drift {driftMicros / 1000.0:F1} ms, resync"
+                        : "Mount clock differs from the PC by over a second, resync");
+                }
+                else if (!_clockLimitLogged)
+                {
+                    _clockLimitLogged = true;
+                    LogClock(MonitorType.Warning, $"Mount clock drift {driftMicros / 1000.0:F1} ms, resync not done within {ClockResyncInterval.TotalSeconds:F0} s of the last set");
+                }
+            }
+
+            if (plausible) { return UnixEpoch.AddTicks(micros * 10); }
+
+            if (!_clockWarned)
+            {
+                _clockWarned = true;
+                LogClock(MonitorType.Warning, "Mount time is not close to the PC time, positions are timed from the poll");
+            }
+            return pollMidUtc;
+        }
+
+        private static void LogClock(MonitorType type, string message)
+        {
+            MonitorLog.LogToMonitor(new MonitorEntry
+            { Datetime = HiResDateTime.UtcNow, Device = MonitorDevice.Telescope, Category = MonitorCategory.Mount, Type = type, Method = "MountClock", Thread = Thread.CurrentThread.ManagedThreadId, Message = message });
+        }
 
         /// <summary>
         /// j or X0003 Gets axis position steps
@@ -1805,6 +1962,7 @@ namespace GS.SkyWatcher
             if (command == 'j') { digits = 6; }
             else if (command == 'X' && cmdDataStr == "0003") { digits = 8; }
             else if (command == 'X' && cmdDataStr == "0F00000000") { digits = 32; }
+            else if (command == 'X' && cmdDataStr != null && cmdDataStr.Length == 18 && cmdDataStr.StartsWith("0B", StringComparison.Ordinal)) { digits = 16; }
             else { return true; }
 
             if (response.Length != digits + 1 || response[0] != '=') { return false; }
@@ -2200,6 +2358,13 @@ namespace GS.SkyWatcher
                 throw new MountControlException(ErrorCode.ErrInvalidData, "Response Parse Error: " + str, e);
             }
         }
+
+        /// <summary>
+        /// 64 bit value as 16 hex characters, most significant first as the advanced command set wants
+        /// </summary>
+        internal static string LongToHex64(long number) => number.ToString("X16", CultureInfo.InvariantCulture);
+
+        internal static long HexToInt64(string hex) => long.Parse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
 
         /// <summary>
         /// Converts a long to Hex command

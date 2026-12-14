@@ -929,6 +929,7 @@ namespace GS.SkyWatcher
                 if (!IsPlausiblePosition(steps)) { return; } // the last good steps stay in place
 
                 SkyQueue.SetSteps(new[] { steps[0], steps[1] }, sampleTimeUtc);
+                _commands.ResyncClockIfPending();
             }
             catch (OperationCanceledException)
             {
