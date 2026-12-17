@@ -7,7 +7,7 @@ name: Main Workflow
 on:
   push:
     branches: [ master ]
-    tags: [ 'v*' ]
+    tags: [ 'v[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
     branches: [ master ]
   schedule:
@@ -119,16 +119,14 @@ jobs:
           name: release-build
           path: Builds/Release
 
-      # Keep the installer version in step with the tag too.
-      - name: Stamp installer version from tag
+      # The installer takes the tag's version from the command line (the script's own number is only the default).
+      - name: Version
+        id: version
         shell: pwsh
         run: |
-          $v = $env:GITHUB_REF_NAME.TrimStart('v')
-          $p = 'Resources\Installer\GreenSwampSetup.iss'
-          $x = Get-Content $p -Raw
-          $x = $x -replace '(#define MyAppVersion )"[^"]*"', "`$1`"$v`""
-          Set-Content $p $x -NoNewline -Encoding utf8BOM
-          Select-String -Path $p -Pattern '#define MyAppVersion'
+          $v = $env:GITHUB_REF_NAME.Substring(1)
+          if ($v -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Tag '$env:GITHUB_REF_NAME' is not a version like v1.2.3 or v1.2.3.4" }
+          "iscc=/DMyAppVersion=$v" >> $env:GITHUB_OUTPUT
 
       - name: Install Inno Setup
         shell: pwsh
@@ -147,7 +145,7 @@ jobs:
           description: GS Server
           run: |
             $env:PATH += ";${env:ProgramFiles(x86)}\Inno Setup 6"
-            iscc /DSign "/O$PWD\installer-out" "/Sssign=ssign -n GSServer `$f" Resources\Installer\GreenSwampSetup.iss
+            iscc /DSign ${{ steps.version.outputs.iscc }} "/O$PWD\installer-out" "/Sssign=ssign -n GSServer `$f" Resources\Installer\GreenSwampSetup.iss
             if ($LASTEXITCODE) { throw "iscc failed ($LASTEXITCODE)" }
           verify: installer-out/*.exe
           certum-email: ${{ secrets.CERTUM_EMAIL }}
@@ -178,6 +176,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
 
@@ -208,14 +207,15 @@ jobs:
             git log "$range" --no-merges --pretty=format:'- %s (%h)'
             echo
           } > release-notes.md
+          cat release-notes.md
 
       - name: Create pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "$GITHUB_REF_NAME"
-          --prerelease
-          --title "$GITHUB_REF_NAME"
+          --prerelease --verify-tag
+          --title "GS Server ${GITHUB_REF_NAME#v}"
           --notes-file release-notes.md
           installer/*.exe
           installer/*.zip
