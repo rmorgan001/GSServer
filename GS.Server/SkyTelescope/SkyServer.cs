@@ -3300,7 +3300,15 @@ namespace GS.Server.SkyTelescope
                                 SkySettings.PPecOn = false;
                                 break;
                             }
-                            if (pPecOnStr.Contains("!")) { SkySettings.PPecOn = false; }
+                            if (pPecOnStr.Contains("!")) { SkySettings.PPecOn = false; break; }
+                            // Precaution: re-send the RA tracking rate after a pPEC change while tracking.
+                            // One unreproduced report (EQ8-R Pro, MC015 fw 3.45) of RA running ~6.8% fast
+                            // after pPEC was switched off while tracking. Skipped during slews and RA pulses
+                            // so guide corrections are not cut short.
+                            if (Tracking && !IsSlewing && !IsPulseGuidingRa)
+                            {
+                                SetTracking(updateAxis2: false);
+                            }
                             break;
                         case MountTaskName.PolarLedLevel:
                             if (SkySettings.PolarLedLevel < 0 || SkySettings.PolarLedLevel > 255) { return; }
