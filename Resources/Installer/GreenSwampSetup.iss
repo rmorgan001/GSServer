@@ -49,7 +49,7 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 ; Keep this script and ChineseSimplified.isl as UTF-8 with BOM when building with Inno Setup < 6.3.
-Name: "chinese"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "chinese"; MessagesFile: "ChineseSimplified.isl"
 
 [Dirs]
 Name: "{commoncf}\ASCOM\Uninstall\Telescope\GSServer\"
