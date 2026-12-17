@@ -121,7 +121,7 @@ jobs:
           description: GS Server
           run: |
             $env:PATH += ";${env:ProgramFiles(x86)}\Inno Setup 6"
-            iscc /DSign "/O$PWD\installer-out" "/Sssign=ssign -n `"GS Server`" `$f" Resources\Installer\GreenSwampSetup.iss
+            iscc /DSign "/O$PWD\installer-out" "/Sssign=ssign -n GSServer `$f" Resources\Installer\GreenSwampSetup.iss
             if ($LASTEXITCODE) { throw "iscc failed ($LASTEXITCODE)" }
           verify: installer-out/*.exe
           certum-email: ${{ secrets.CERTUM_EMAIL }}
