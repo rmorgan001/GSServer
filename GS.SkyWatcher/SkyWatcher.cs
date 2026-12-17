@@ -1073,6 +1073,19 @@ namespace GS.SkyWatcher
         }
 
         /// <summary>
+        /// Turn on/off pPEC as requested by the server, and remember the RA setting for alternating pPEC.
+        /// The temporary switching during a pulse uses SetPPec so it leaves the setting alone
+        /// </summary>
+        /// <param name="axis">AxisId.Axis1 or AxisId.Axis2</param>
+        /// <param name="on">on=true,off=false</param>
+        internal string ChangePPecSetting(AxisId axis, bool on)
+        {
+            var response = SetPPec(axis, on);
+            if (axis == AxisId.Axis1 && !string.IsNullOrEmpty(response) && !response.Contains("!")) { IsPPecOn = on; }
+            return response;
+        }
+
+        /// <summary>
         /// Turn on/off training pPEC
         /// </summary>
         /// <param name="axis">AxisId.Axis1 or AxisId.Axis2</param>
