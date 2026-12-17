@@ -1830,7 +1830,7 @@ namespace GS.SkyWatcher
         {
             try
             {
-                Result = skyWatcher.SetPPec(_axis, _on);
+                Result = skyWatcher.ChangePPecSetting(_axis, _on);
                 Successful = true;
             }
             catch (Exception e)
