@@ -1,5 +1,6 @@
 # Builds and tests GSSolution in Debug and Release on every push and pull request to master, weekly, and by hand.
-# A version tag (e.g. v1.2.3.3) also creates a GitHub pre-release, once the build and tests have passed.
+# A version tag (e.g. v1.2.3.3) also signs the Release binaries and the installer with the Certum SimplySign
+# certificate, and creates a GitHub pre-release with the signed installer attached, once the build and tests have passed.
 
 name: Main Workflow
 
@@ -66,11 +67,80 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Only a tagged Release build is signed and packaged.
+      - name: Upload Release build
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.configuration == 'Release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-build
+          path: Builds/Release
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs the Release binaries, builds the Inno Setup installer from them and signs that too, all in one
+  # Certum SimplySign login. The three secrets live in the 'signing' environment, so protect it with a
+  # required reviewer and restrict it to v* tags. Requires a Certum SimplySign cloud certificate:
+  #   CERTUM_EMAIL    SimplySign account email
+  #   CERTUM_OTP      the TOTP seed (otpauth:// URI or base32 secret)
+  #   CERTUM_CERT_SHA1  SHA-1 thumbprint of the code signing certificate
+  package:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    environment: signing
+    # Two SimplySign logins must not overlap.
+    concurrency:
+      group: certum-signing
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Download Release build
+        uses: actions/download-artifact@v7
+        with:
+          name: release-build
+          path: Builds/Release
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y; if ($LASTEXITCODE) { throw 'Inno Setup install failed' } }
+
+      # Third-party DLLs are left alone; only GreenSwamp's own binaries are signed.
+      # The action pins an unofficial SimplySign client (ssign) that is built from source on the runner.
+      - name: Sign binaries and installer
+        uses: caspervg/certum-sign@f5416a5a2a722dc7418f5500a5a16d4253d31067 # v1.0.0
+        with:
+          files: |
+            Builds/Release/GS.*.exe
+            Builds/Release/GS.*.dll
+            Builds/Release/ASCOM.GS.*.dll
+          description: GS Server
+          run: |
+            $env:PATH += ";${env:ProgramFiles(x86)}\Inno Setup 6"
+            iscc /DSign "/O$PWD\installer-out" "/Sssign=ssign -n `"GS Server`" `$f" Resources\Installer\GreenSwampSetup.iss
+            if ($LASTEXITCODE) { throw "iscc failed ($LASTEXITCODE)" }
+          verify: installer-out/*.exe
+          certum-email: ${{ secrets.CERTUM_EMAIL }}
+          certum-otp: ${{ secrets.CERTUM_OTP }}
+          cert-sha1: ${{ secrets.CERTUM_CERT_SHA1 }}
+
+      - name: Upload signed installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-installer
+          path: installer-out/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
   # Creates a GitHub pre-release when a version tag (e.g. v1.2.3.3) is pushed.
   # Release notes are built from the commit messages since the previous tag.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,6 +150,12 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+
+      - name: Download signed installer
+        uses: actions/download-artifact@v7
+        with:
+          name: signed-installer
+          path: installer
 
       - name: Build release notes from commits
         shell: bash
@@ -105,3 +181,4 @@ jobs:
           --prerelease
           --title "$GITHUB_REF_NAME"
           --notes-file release-notes.md
+          installer/*.exe
