@@ -128,11 +128,21 @@ jobs:
           certum-otp: ${{ secrets.CERTUM_OTP }}
           cert-sha1: ${{ secrets.CERTUM_CERT_SHA1 }}
 
+      # Earlier releases shipped the installer both as .exe and as .zip.
+      - name: Zip signed installer
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem installer-out -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw 'No installer found in installer-out' }
+          Compress-Archive -Path $exe.FullName -DestinationPath (Join-Path installer-out "$($exe.BaseName).zip")
+
       - name: Upload signed installer
         uses: actions/upload-artifact@v7
         with:
           name: signed-installer
-          path: installer-out/*.exe
+          path: |
+            installer-out/*.exe
+            installer-out/*.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -182,3 +192,4 @@ jobs:
           --title "$GITHUB_REF_NAME"
           --notes-file release-notes.md
           installer/*.exe
+          installer/*.zip
