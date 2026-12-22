@@ -1948,7 +1948,7 @@ namespace GS.Server.Settings
         {
             try
             {
-                Process.Start(new ProcessStartInfo("https://www.greenswamp.org/?page_id=566"));
+                Process.Start(new ProcessStartInfo("https://greenswamp.org/support"));
             }
             catch (Exception ex)
             {
